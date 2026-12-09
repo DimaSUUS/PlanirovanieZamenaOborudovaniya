@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block body %}
+<p class="eyebrow">Кто работает в системе</p>
+<h1>Сотрудники</h1>
+<p class="lead">У каждой роли свой набор операций. Чужую кнопку система не показывает и не выполняет. Подробные тексты для курсовой лежат в папке docs.</p>
+<table>
+  <thead><tr><th>Сотрудник</th><th>Роль</th><th>Вход</th><th>Обязанности</th></tr></thead>
+  <tbody>
+    {% for person in people %}
+    <tr>
+      <td>{{ person.full_name }}</td>
+      <td>{{ roles[person.role] }}</td>
+      <td>{{ person.username }}</td>
+      <td>{{ person.duty }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+<h2>Что кому можно</h2>
+<table>
+  <thead>
+    <tr><th>Операция</th><th>Администратор</th><th>Руководитель</th><th>Инженер</th><th>Экономист</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Смотреть витрину, план и карточки</td><td>да</td><td>да</td><td>да</td><td>да</td></tr>
+    <tr><td>Двигать часы</td><td>да</td><td></td><td></td><td></td></tr>
+    <tr><td>Горизонт и дисконт</td><td>да</td><td>да</td><td></td><td>да</td></tr>
+    <tr><td>Карточки оборудования</td><td>да</td><td></td><td>да</td><td></td></tr>
+    <tr><td>Расходы и ремонты</td><td>да</td><td></td><td>да</td><td></td></tr>
+    <tr><td>Снять с эксплуатации</td><td>да</td><td></td><td>да</td><td></td></tr>
+    <tr><td>Каталог замены</td><td>да</td><td></td><td></td><td>да</td></tr>
+    <tr><td>План закупок</td><td>да</td><td>да</td><td></td><td>да</td></tr>
+    <tr><td>Сохранить расчёт</td><td>да</td><td>да</td><td></td><td>да</td></tr>
+  </tbody>
+</table>
+{% endblock %}

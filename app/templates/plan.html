@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block body %}
+<section class="hero">
+  <div>
+    <p class="eyebrow">{{ settings.org_name }}</p>
+    <h1>Снятие с эксплуатации</h1>
+    <p class="lead">Линия на ближайшие {{ settings.horizon }} мес. В месяце — техника, которую тогда выгоднее снять, и модель, которую поставить вместо неё. Пустой месяц значит: в этом месяце ничего не снимать.</p>
+    <p class="actions">
+      <a class="text-link" href="/archive">Архив вывода</a>
+      {% if can.archive %}
+      <form method="post" action="/park/purge">
+        <button type="submit" class="danger">Удалить всё оборудование</button>
+      </form>
+      {% endif %}
+    </p>
+  </div>
+</section>
+
+<div class="timeline">
+  {% for slot in slots %}
+  <div class="t-month {% if slot.cards %}due{% endif %}">
+    <strong>{{ slot.short }}</strong>
+    <span>{{ slot.year }}</span>
+    {% for card in slot.cards %}
+    <a href="/devices/{{ card.device.id }}">
+      <b>{{ card.device.name }}</b>
+      <span>купить «{{ card.analysis.offer.name }}»</span>
+    </a>
+    {% else %}
+    <em>не снимать</em>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</div>
+
+{% if replacements %}
+<h2>Что снять и что купить</h2>
+<div class="plan-list">
+  {% for card in replacements %}
+  {% set device = card.device %}
+  {% set offer = card.analysis.offer %}
+  <article class="plan-card">
+    <p class="eyebrow">{{ offer.when }}</p>
+    <h2><a href="/devices/{{ device.id }}">{{ device.name }}</a></h2>
+    <p>{{ card.analysis.retire_line }}</p>
+    <dl class="spec">
+      <div><dt>Купить</dt><dd>{{ offer.name }}{% if offer.model_name %} · {{ offer.manufacturer }} {{ offer.model_name }}{% endif %}</dd></div>
+      <div><dt>Цена</dt><dd>{{ offer.price|money }}</dd></div>
+      <div><dt>Установка</dt><dd>{{ offer.install|money }}</dd></div>
+      <div><dt>Перенос</dt><dd>{{ offer.migration|money }}</dd></div>
+      <div><dt>Дальше в месяц</dt><dd>{{ offer.monthly|money }}</dd></div>
+      <div><dt>Экономия на горизонте</dt><dd class="ink-gain">{{ card.analysis.savings|money }}</dd></div>
+    </dl>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<p class="empty">На этом горизонте ни одно устройство снимать невыгодно.</p>
+{% endif %}
+
+{% if stays %}
+<h2>Оставить в работе</h2>
+<ul class="stay-list">
+  {% for card in stays %}
+  <li>
+    <a href="/devices/{{ card.device.id }}">{{ card.device.name }}</a>
+    <span>{{ card.analysis.retire_line }}</span>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+{% if blocked %}
+<h2>Без расчёта</h2>
+<ul class="stay-list">
+  {% for card in blocked %}
+  <li>
+    <a href="/devices/{{ card.device.id }}">{{ card.device.name }}</a>
+    <span>{{ card.analysis.card_line }}</span>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

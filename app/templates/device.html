@@ -1,0 +1,220 @@
+{% extends "base.html" %}
+{% block body %}
+<p class="crumbs"><a href="/">Витрина</a> · {{ device.inventory_number }}</p>
+<section class="device-head status-{{ analysis.status }}">
+  <div>
+    <p class="eyebrow">{{ types[device.equipment_type] }} · в работе с {{ device.commissioned_month|month_from }}</p>
+    <h1>{{ device.name }}</h1>
+    <p class="verdict">{{ analysis.headline }}</p>
+    <p class="lead">{{ analysis.subline }}</p>
+    {% if device.status != "active" %}
+    <p class="note">Снято с витрины: {{ disposal[device.disposal_method] }}.</p>
+    {% endif %}
+  </div>
+  <dl class="figures tall">
+    <div><dt>Без замены</dt><dd class="ink-keep">{{ analysis.keep_total|money }}</dd></div>
+    <div><dt>Лучший вариант</dt><dd class="{% if analysis.status == 'replace' %}ink-replace{% else %}ink-keep{% endif %}">{{ analysis.best_total|money }}</dd></div>
+    <div><dt>Горизонт</dt><dd>{{ settings.horizon }} мес.</dd></div>
+    <div><dt>Дисконт</dt><dd>{{ settings.discount_rate|percent }}</dd></div>
+  </dl>
+</section>
+
+{% if analysis.offer %}
+<section class="offer status-{{ analysis.status }}">
+  <div>
+    <p class="eyebrow">{% if analysis.status == 'replace' %}Что купить{% else %}Покупка не нужна{% endif %}</p>
+    <h2>{{ analysis.offer.name }}</h2>
+    <p>{{ analysis.retire_line }}</p>
+  </div>
+  <dl class="spec">
+    <div><dt>Модель</dt><dd>{{ analysis.offer.manufacturer }} {{ analysis.offer.model_name }}</dd></div>
+    <div><dt>Цена</dt><dd>{{ analysis.offer.price|money }}</dd></div>
+    <div><dt>Установка</dt><dd>{{ analysis.offer.install|money }}</dd></div>
+    <div><dt>Перенос</dt><dd>{{ analysis.offer.migration|money }}</dd></div>
+    <div><dt>Дальше в месяц</dt><dd>{{ analysis.offer.monthly|money }}</dd></div>
+  </dl>
+</section>
+{% endif %}
+
+<p class="method">Прогноз: {{ analysis.method_label }}. Цена покупки {{ device.purchase_price|money }} уже потрачена и в будущие сценарии не входит.</p>
+{% for note in analysis.notes %}<p class="note">{{ note }}</p>{% endfor %}
+
+<div class="actions">
+  {% if can.save %}<form method="post" action="/devices/{{ device.id }}/save"><button type="submit">Сохранить расчёт</button></form>{% endif %}
+  <a class="text-link" href="/devices/{{ device.id }}/export.csv">CSV по устройству</a>
+  {% if can.equipment %}<a class="text-link" href="/devices/{{ device.id }}/edit">Изменить карточку</a>{% endif %}
+</div>
+
+{% if analysis.chart %}
+<section class="chart-block">
+  <h2>Когда снимать</h2>
+  {% set brief = false %}
+  {% include "_chart.html" %}
+</section>
+{% endif %}
+{% if analysis.months %}
+<section class="chart-block">
+  <h2>Затраты лучшего сценария</h2>
+  <div class="strip">
+    {% for row in analysis.months %}
+    <div class="col">
+      <i class="{% if row.spike %}spike{% endif %}" style="height: {{ row.share }}%"></i>
+      <span>{{ row.short }}</span>
+    </div>
+    {% endfor %}
+  </div>
+  <p class="hint">Высокий столбец — месяц, в котором платится покупка. Дальше остаётся только эксплуатация нового.</p>
+</section>
+<section class="one-col">
+  <div>
+    <h2>Лучший сценарий по месяцам</h2>
+    <table>
+      <thead><tr><th>Месяц</th><th>Что происходит</th><th>Затраты</th></tr></thead>
+      <tbody>
+        {% for row in analysis.months %}
+        <tr class="{% if row.spike %}is-best{% endif %}">
+          <td>{{ row.label }}</td>
+          <td>{{ row.note }}</td>
+          <td class="bar-cell">
+            <span class="bar {% if row.spike %}bar-spike{% endif %}" style="width: {{ row.share }}%"></span>
+            <span class="num">{{ row.amount|money }}</span>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="hint">Итог <span class="sum">{{ analysis.best_total|money }}</span> считается до округления отдельных месяцев.</p>
+  </div>
+  <div>
+    <h2>Все сроки замены</h2>
+    <table>
+      <thead><tr><th>Вариант</th><th>Когда</th><th>Затраты</th><th>Выгода</th></tr></thead>
+      <tbody>
+        {% for row in analysis.rows %}
+        <tr class="{% if row.is_best %}is-best{% endif %}">
+          <td>{{ row.title }}</td>
+          <td>{{ row.when }}</td>
+          <td class="bar-cell">
+            <span class="bar {% if row.is_best %}bar-{{ analysis.status }}{% endif %}" style="width: {{ row.share }}%"></span>
+            <span class="num">{{ row.total|money }}</span>
+          </td>
+          <td class="num">{{ row.delta|money }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="hint">Короче полоска — меньше затрат. Подсвечена строка с выбранным вариантом. Положительная выгода значит, что он дешевле отказа от замены.</p>
+  </div>
+</section>
+{% endif %}
+
+<section class="split">
+  <div>
+    <h2>Расходы и ремонты</h2>
+    {% if device.status == "active" and can.expense %}
+    <form method="post" action="/devices/{{ device.id }}/expenses" class="stack">
+      <div class="row">
+        <label>Месяц <input type="month" name="month" value="{{ current_month }}" required></label>
+        <label>Категория
+          <select name="category">
+            {% for code, label in categories.items() %}
+            <option value="{{ code }}">{{ label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Сумма, ₽ <input name="amount" inputmode="decimal" required></label>
+      </div>
+      <label>Описание <input name="description" maxlength="300"></label>
+      <label>Вид ремонта, если это ремонт <input name="repair_kind" maxlength="200"></label>
+      <label class="check"><input type="checkbox" name="exclude_from_forecast"> Разовый расход, не брать в прогноз</label>
+      <button type="submit">Записать</button>
+    </form>
+    {% endif %}
+    {% macro ledger(groups) %}
+    <table>
+      <thead><tr><th>Месяц</th><th>Состав</th><th>Сумма</th></tr></thead>
+      <tbody>
+        {% for group in groups %}
+        <tr>
+          <td>{{ group.month|month }}{% if group.month > current_month %} · позже часов{% endif %}</td>
+          <td>
+            {% for expense in group["items"] %}
+            <div class="expense-line">
+              <span>
+                {{ categories[expense.category] }}
+                {% if expense.repair_kind %} · {{ expense.repair_kind }}{% endif %}
+                {% if expense.exclude_from_forecast %}<em class="note">вне прогноза</em>{% endif %}
+                <span class="sum">{{ expense.amount|money }}</span>
+              </span>
+              {% if can.expense %}
+              <form method="post" action="/expenses/{{ expense.id }}/delete">
+                <button class="tiny" type="submit">убрать</button>
+              </form>
+              {% endif %}
+            </div>
+            {% endfor %}
+          </td>
+          <td class="num">{{ group.total|money }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="3">Расходов пока нет.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endmacro %}
+    {{ ledger(recent_groups) }}
+    {% if older_groups %}
+    <details class="older">
+      <summary>Более ранняя история, {{ older_groups|length }} мес.</summary>
+      {{ ledger(older_groups) }}
+    </details>
+    {% endif %}
+  </div>
+  <div>
+    <h2>Параметры, которые видит расчёт</h2>
+    <dl class="spec">
+      <div><dt>Производитель</dt><dd>{{ device.manufacturer or "—" }} {{ device.model_name }}</dd></div>
+      <div><dt>Процессор</dt><dd>{{ device.cpu or "—" }}</dd></div>
+      <div><dt>Память</dt><dd>{% if device.ram_gb %}{{ device.ram_gb }} ГБ{% else %}—{% endif %}</dd></div>
+      <div><dt>Накопители</dt><dd>{{ device.storage or "—" }}</dd></div>
+      <div><dt>Мощность</dt><dd>{% if device.power_w %}{{ device.power_w }} Вт{% else %}—{% endif %}</dd></div>
+      <div><dt>Остаточная стоимость</dt><dd>{{ device.residual_value|money }}</dd></div>
+      <div><dt>Расход на вывод</dt><dd>{{ device.disposal_cost|money }}</dd></div>
+      <div><dt>Срок службы до</dt><dd>{% if device.service_until %}{{ device.service_until|month_from }}{% else %}не задан{% endif %}</dd></div>
+    </dl>
+    {% if device.notes %}<p>{{ device.notes }}</p>{% endif %}
+
+    {% if device.status == "active" and can.archive %}
+    <h2>Вывод из эксплуатации</h2>
+    <form method="post" action="/devices/{{ device.id }}/archive" class="stack">
+      <label>Как распоряжаемся техникой
+        <select name="disposal_method">
+          {% for code, label in disposal.items() %}
+          <option value="{{ code }}">{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button type="submit">Снять с витрины</button>
+    </form>
+    {% elif device.status != "active" and can.archive %}
+    <form method="post" action="/devices/{{ device.id }}/restore">
+      <button type="submit">Вернуть в работу</button>
+    </form>
+    {% endif %}
+    {% if can.archive %}
+    <form method="post" action="/devices/{{ device.id }}/delete">
+      <button type="submit" class="danger">Удалить из базы</button>
+    </form>
+    {% endif %}
+
+    {% if saved %}
+    <h2>Сохранённые расчёты</h2>
+    <ul class="saved">
+      {% for item in saved %}
+      <li>{{ item.created_at.strftime("%d.%m.%Y %H:%M") }} · {{ item.as_of_month|month }} · {{ item.summary }} · {{ item.total|money }}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

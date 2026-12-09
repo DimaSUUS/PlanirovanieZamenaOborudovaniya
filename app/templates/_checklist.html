@@ -1,0 +1,22 @@
+<aside class="check-card">
+  <a class="gear" href="/procurement/templates" title="Шаблоны чеклиста">⚙</a>
+  <p class="eyebrow">Чеклист</p>
+  {% if template %}
+  <h2>{{ template.title }}</h2>
+  <ul class="checks">
+    {% for row in checklist %}
+    <li class="{% if row.done %}done{% endif %}">
+      <span>{{ row.label }}</span>
+      <b>{{ row.have }}/{{ row.need }}</b>
+    </li>
+    {% endfor %}
+  </ul>
+  <p class="hint">Счётчик складывает уже введённое из плана и то, что сейчас в корзине.</p>
+  {% else %}
+  <p>Шаблона нет, поэтому требований нет. Шестерёнка открывает Стандарт, Премиум и Бизнес.</p>
+  {% endif %}
+  <a class="text-link cart-link" href="/procurement/cart">
+    <span>Корзина{% if cart_count %} · {{ cart_count }} шт.{% endif %}</span>
+    {% if cart_sum %}<span>{{ cart_sum|money }}</span>{% endif %}
+  </a>
+</aside>

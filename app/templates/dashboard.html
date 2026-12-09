@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block body %}
+<section class="hero">
+  <div>
+    <p class="eyebrow">{{ settings.org_name }}</p>
+    <h1>Парк в {{ settings.current_month|month_in }}</h1>
+    <p class="lead">Каждое устройство считается отдельно. Карточка появляется с месяца ввода и сразу говорит, что выгоднее.</p>
+  </div>
+  <div class="clock-box">
+    <p>Сейчас в системе</p>
+    <strong>{{ clock }}</strong>
+    {% if can.clock %}
+    <div class="clock-actions">
+      <form method="post" action="/clock">
+        <input type="hidden" name="direction" value="prev">
+        <button type="submit" {% if not can_prev %}disabled{% endif %}>Месяц назад</button>
+      </form>
+      <form method="post" action="/clock">
+        <input type="hidden" name="direction" value="next">
+        <button type="submit" class="solid" {% if not can_next %}disabled{% endif %}>Следующий месяц</button>
+      </form>
+    </div>
+    {% else %}
+    <p class="hint">Часы двигает администратор.</p>
+    {% endif %}
+  </div>
+</section>
+
+{% if can.settings %}
+<form method="post" action="/settings" class="toolbar">
+  <label>Горизонт, мес.
+    <input name="horizon" type="number" min="1" max="60" value="{{ settings.horizon }}" required>
+  </label>
+  <label>Дисконт, % в год
+    <input name="discount" type="number" min="0" max="30" step="0.1" value="{{ '%.1f'|format(settings.discount_rate|float * 100) }}" required>
+  </label>
+  <button type="submit">Пересчитать</button>
+  <a class="text-link" href="/export.csv">Скачать CSV</a>
+</form>
+{% else %}
+<p class="hint">Горизонт {{ settings.horizon }} мес., дисконт {{ settings.discount_rate|percent }}. Меняют руководитель, экономист или администратор. <a href="/export.csv">Скачать CSV</a></p>
+{% endif %}
+<p class="hint">Процент на карточке — рост расходов от месяца к месяцу. Дисконт — насколько рубль через год легче сегодняшнего. При 0% рубли просто складываются, горизонт за его границей не смотрит.</p>
+<nav class="grain" aria-label="Масштаб графика">
+  {% for code, label in grains %}
+  <a href="/?grain={{ code }}" class="{% if grain == code %}here{% endif %}">{{ label }}</a>
+  {% endfor %}
+</nav>
+<p class="hint">Месяцы, кварталы, полугодия и годы сжимают график на карточке. Столбик периода — самый выгодный месяц внутри него. Решение по-прежнему считается помесячно.</p>
+
+<section class="stats">
+  <article class="stat-keep">
+    <span>Оставить</span>
+    <strong>{{ keep_count }}</strong>
+  </article>
+  <article class="stat-replace">
+    <span>Заменить</span>
+    <strong>{{ replace_count }}</strong>
+  </article>
+  <article>
+    <span>Без расчёта</span>
+    <strong>{{ blocked_count }}</strong>
+  </article>
+  <article class="stat-gain">
+    <span>Экономия по парку</span>
+    <strong>{{ saving_sum|money }}</strong>
+    <small>Сумма независимых решений, без общего бюджета</small>
+  </article>
+</section>
+
+{% if not cards and not waiting %}
+<p class="empty">Парк пуст. Технику добавляют в «Финансы» или собирают планом закупок.</p>
+{% endif %}
+
+<section class="cards">
+  {% for card in cards %}
+  {% set device = card.device %}
+  {% set analysis = card.analysis %}
+  <a class="card status-{{ analysis.status }}" href="/devices/{{ device.id }}">
+    <div class="card-copy">
+      <div class="card-kicker">
+        <span>{{ types[device.equipment_type] }}</span>
+        <span>{{ device.inventory_number }}</span>
+      </div>
+      <h2>{{ device.name }}</h2>
+      <p class="verdict">{{ analysis.headline }}{% if analysis.away %} · ещё {{ analysis.away }} мес.{% endif %}</p>
+      <p class="card-line">{{ analysis.card_line }}</p>
+      <p class="method">{{ analysis.method_label }}</p>
+      {% for note in analysis.notes %}
+      <p class="note">{{ note }}</p>
+      {% endfor %}
+    </div>
+    {% if analysis.chart %}
+    <div class="card-chart">
+      {% set brief = true %}
+      {% include "_chart.html" %}
+    </div>
+    {% endif %}
+  </a>
+  {% else %}
+  {% if waiting %}<p class="empty">В этом месяце в работе ничего нет. Ближайшее оборудование — ниже.</p>{% endif %}
+  {% endfor %}
+</section>
+
+{% if waiting %}
+<section class="later">
+  <h2>Появятся позже</h2>
+  <div class="rail">
+    {% for slot in rail %}
+    <div class="slot {% if slot.now %}now{% endif %} {% if slot.devices %}due{% endif %}">
+      <strong>{{ slot.short }}</strong>
+      <span>{{ slot.year }}</span>
+      {% if slot.now %}<em>{{ cards|length }} в работе</em>{% endif %}
+      {% for device in slot.devices %}
+      <a href="/devices/{{ device.id }}">{{ device.name }}</a>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+  {% if later %}
+  <ul>
+    {% for device in later %}
+    <li>
+      <a href="/devices/{{ device.id }}">{{ device.name }}</a>
+      <span>{{ device.inventory_number }} · с {{ device.commissioned_month|month_from }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endif %}
+
+{% endblock %}

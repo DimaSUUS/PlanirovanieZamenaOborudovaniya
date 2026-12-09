@@ -1,0 +1,25 @@
+<div class="chart">
+  <p class="chart-title">{% if grain|default('month') == 'month' %}Замена в этом месяце против «не менять»{% else %}Лучший месяц периода против «не менять»{% endif %}</p>
+  <p class="legend">
+    <span class="lg gain">зелёное — экономия</span>
+    <span class="lg loss">золотое — оставить</span>
+    <span class="lg pick">красная обводка — замена</span>
+    <span class="lg closed">зачёркнуто — срок службы кончился</span>
+  </p>
+  <div class="plot">
+    {% for point in analysis.chart %}
+    <div class="tick {{ point.mark }} {% if point.closed %}closed{% endif %}" title="{{ point.tip }}">
+      <div class="up">
+        {% if point.amount and not point.up %}<b>{{ point.amount }}</b>{% endif %}
+        <i class="{% if point.up %}on{% endif %}" style="height: {{ point.up_h }}%"></i>
+      </div>
+      <div class="down">
+        <i class="{% if not point.up %}on{% endif %}" style="height: {{ point.down_h }}%"></i>
+        {% if point.amount and point.up %}<b>{{ point.amount }}</b>{% endif %}
+      </div>
+      <span>{{ point.short }}</span>
+    </div>
+    {% endfor %}
+  </div>
+  <p class="hint">{{ analysis.chart_brief if brief else analysis.chart_read }}</p>
+</div>

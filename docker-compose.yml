@@ -1,0 +1,8 @@
+services:
+  pzuvo:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      ADMIN_USER: admin
+      ADMIN_PASSWORD: admin

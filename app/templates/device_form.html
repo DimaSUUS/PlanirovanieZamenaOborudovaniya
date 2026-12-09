@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block body %}
+<p class="crumbs"><a href="/">Витрина</a> · {% if device %}правка{% else %}новое устройство{% endif %}</p>
+<h1>{% if device %}{{ device.name }}{% else %}Новое устройство{% endif %}</h1>
+<p class="lead">Если месяц ввода ещё впереди, карточка появится на витрине, когда часы до него дойдут.</p>
+<form method="post" action="{{ action }}" class="panel form-grid">
+  <label>Название <input name="name" required value="{{ device.name if device else '' }}"></label>
+  <label>Инвентарный номер <input name="inventory_number" required value="{{ device.inventory_number if device else '' }}"></label>
+  <label>Тип
+    <select name="equipment_type">
+      {% for code, label in types.items() %}
+      <option value="{{ code }}" {% if device and device.equipment_type == code %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Месяц ввода <input type="month" name="commissioned_month" required value="{{ device.commissioned_month if device else current_month }}"></label>
+  <label>Эксплуатировать до <input type="month" name="service_until" value="{{ device.service_until if device and device.service_until else '' }}"></label>
+  <label>Производитель <input name="manufacturer" value="{{ device.manufacturer if device else '' }}"></label>
+  <label>Модель <input name="model_name" value="{{ device.model_name if device else '' }}"></label>
+  <label>Процессор <input name="cpu" value="{{ device.cpu if device else '' }}"></label>
+  <label>Память, ГБ <input name="ram_gb" value="{{ device.ram_gb if device and device.ram_gb else '' }}"></label>
+  <label>Накопители <input name="storage" value="{{ device.storage if device else '' }}"></label>
+  <label>Мощность, Вт <input name="power_w" value="{{ device.power_w if device and device.power_w else '' }}"></label>
+  <label>Цена покупки, ₽ <input name="purchase_price" value="{{ device.purchase_price if device and device.purchase_price is not none else '' }}"></label>
+  <label>Остаточная стоимость, ₽ <input name="residual_value" value="{{ device.residual_value if device else '0' }}"></label>
+  <label>Затраты на вывод, ₽ <input name="disposal_cost" value="{{ device.disposal_cost if device else '0' }}"></label>
+  <label>Прогноз
+    <select name="forecast_method">
+      <option value="manual" {% if not device or device.forecast_method == 'manual' %}selected{% endif %}>Ручной рост</option>
+      <option value="average" {% if device and device.forecast_method == 'average' %}selected{% endif %}>Скользящее среднее</option>
+    </select>
+  </label>
+  <label>База, ₽ в месяц <input name="forecast_base" value="{{ device.forecast_base if device and device.forecast_base is not none else '' }}"></label>
+  <label>Рост, % в месяц <input name="forecast_growth" value="{{ '%.2f'|format(device.forecast_growth|float * 100) if device else '0' }}"></label>
+  <label>Окно среднего, мес. <input name="forecast_window" type="number" min="1" max="24" value="{{ device.forecast_window if device else 3 }}"></label>
+  <label>База относится к месяцу <input type="month" name="forecast_anchor" value="{{ device.forecast_anchor if device and device.forecast_anchor else '' }}"></label>
+  <label class="wide">Заметка <textarea name="notes" rows="3">{{ device.notes if device else '' }}</textarea></label>
+  <div class="wide"><button type="submit">Сохранить</button></div>
+</form>
+{% endblock %}

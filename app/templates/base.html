@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }} · ИП Дмитрий Шевченко</title>
+  <link rel="stylesheet" href="/static/app.css?v=15">
+</head>
+<body>
+  {% if user %}
+  <header class="top">
+    <a class="brand" href="/">ИП Дмитрий Шевченко</a>
+    <nav>
+      <a href="/" class="{% if path == '/' %}here{% endif %}">Витрина</a>
+      <a href="/plan" class="{% if path == '/plan' %}here{% endif %}">Снятие с эксплуатации</a>
+      <div class="menu {% if path.startswith('/procurement') or path == '/models' or path == '/devices/new' %}here{% endif %}">
+        <span class="menu-label" tabindex="0">Финансы</span>
+        <div class="menu-list">
+          {% if can.procure %}<a href="/procurement" class="{% if path.startswith('/procurement') %}here{% endif %}">Закупки</a>{% endif %}
+          {% if can.catalog %}<a href="/models" class="{% if path == '/models' %}here{% endif %}">Каталог замены</a>{% endif %}
+          {% if can.equipment %}<a href="/devices/new" class="{% if path == '/devices/new' %}here{% endif %}">Новое устройство</a>{% endif %}
+        </div>
+      </div>
+      <div class="menu {% if path == '/staff' or path == '/help' %}here{% endif %}">
+        <span class="menu-label" tabindex="0">Информация</span>
+        <div class="menu-list">
+          <a href="/staff" class="{% if path == '/staff' %}here{% endif %}">Сотрудники</a>
+          <a href="/help" class="{% if path == '/help' %}here{% endif %}">Как читать</a>
+        </div>
+      </div>
+    </nav>
+    <div class="top-side">
+      <span class="who">{{ full_name }} · {{ role_name }}</span>
+      {% if clock and can.clock %}
+      <details class="clock-pick">
+        <summary class="clock">{{ clock }}</summary>
+        <form method="post" action="/clock" class="month-panel">
+          <input type="hidden" name="next" value="{{ path }}">
+          {% for year in clock_years %}
+          <p>{{ year }}</p>
+          <div class="month-grid">
+            {% for name in month_names %}
+            {% set value = '%04d-%02d'|format(year, loop.index) %}
+            <button type="submit" name="month" value="{{ value }}" class="{% if clock_month == value %}here{% endif %}">{{ name }}</button>
+            {% endfor %}
+          </div>
+          {% endfor %}
+        </form>
+      </details>
+      {% elif clock %}
+      <span class="clock">{{ clock }}</span>
+      {% endif %}
+      <form method="post" action="/logout"><button class="ghost" type="submit">Выйти</button></form>
+    </div>
+  </header>
+  {% endif %}
+  {% for message in flashes %}
+  <p class="flash">{{ message }}</p>
+  {% endfor %}
+  <main>
+    {% block body %}{% endblock %}
+  </main>
+</body>
+</html>

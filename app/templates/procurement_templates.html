@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block body %}
+<p class="crumbs"><a href="/procurement">Закупки</a> · шаблоны</p>
+<h1>Шаблоны чеклиста</h1>
+<p class="lead">Шаблон не покупает сам. Он только говорит, сколько единиц каждого вида нужно. Корзина при смене шаблона не очищается.</p>
+<div class="template-grid">
+  {% for card in cards %}
+  <article class="plan-card {% if current == card.code %}is-current{% endif %}">
+    <p class="eyebrow">{% if current == card.code %}Сейчас выбран{% else %}Шаблон{% endif %}</p>
+    <h2>{{ card.title }}</h2>
+    <p>{{ card.lead }}</p>
+    <ul class="checks">
+      {% for line in card.lines %}
+      <li><span>{{ line }}</span></li>
+      {% endfor %}
+    </ul>
+    {% if can.procure %}
+    <form method="post" action="/procurement/template">
+      <input type="hidden" name="template" value="{{ card.code }}">
+      <button type="submit" class="solid">Выбрать</button>
+    </form>
+    {% endif %}
+  </article>
+  {% endfor %}
+</div>
+{% endblock %}

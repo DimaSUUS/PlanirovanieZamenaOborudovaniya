@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block body %}
+<section class="hero">
+  <div>
+    <p class="eyebrow">План закупок</p>
+    <h1>{% if template %}{{ template.title }}{% else %}Пока ничего не запланировано{% endif %}</h1>
+    <p class="lead">Слева тип, по центру что можно купить, справа норма шаблона. Ввод в эксплуатацию пойдёт месяцем витрины: {{ clock }}.</p>
+  </div>
+</section>
+<div class="buy-layout">
+  <nav class="buy-filter">
+    <a href="/procurement" class="{% if not kind %}here{% endif %}">Все</a>
+    {% for code, label in shop_labels.items() %}
+    <a href="/procurement?kind={{ code }}" class="{% if kind == code %}here{% endif %}">{{ label }}</a>
+    {% endfor %}
+  </nav>
+  <section class="shop">
+    {% for model in shop %}
+    <article class="shop-card">
+      <p class="eyebrow">{{ shop_labels.get(model.equipment_type, model.equipment_type) }}</p>
+      <h2>{{ model.name }}</h2>
+      <p>{{ model.manufacturer }} {{ model.model_name }}</p>
+      <p class="card-line">{{ model.price|money }} · установка {{ model.install_cost|money }} · дальше {{ model.monthly_cost|money }}/мес{% if model.cost_growth %} · рост {{ model.cost_growth|percent }}{% endif %}</p>
+      {% if model.notes %}<p class="method">{{ model.notes }}</p>{% endif %}
+      {% if can.procure %}
+      <form method="post" action="/procurement/add">
+        <input type="hidden" name="model_id" value="{{ model.id }}">
+        <input type="hidden" name="kind" value="{{ kind }}">
+        <button type="submit">В корзину</button>
+      </form>
+      {% endif %}
+    </article>
+    {% else %}
+    <p class="empty">В этом типе пока нет позиций.</p>
+    {% endfor %}
+  </section>
+  {% include "_checklist.html" %}
+</div>
+{% endblock %}

@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block body %}
+<p class="crumbs"><a href="/procurement">Закупки</a> · корзина</p>
+<div class="buy-layout cart-layout">
+  <section>
+    <h1>Корзина</h1>
+    <p class="lead">Карточки появятся на витрине за {{ clock }}. Чеклист можно закрыть не целиком.</p>
+    {% if cart %}
+    <table>
+      <thead><tr><th>Позиция</th><th>Цена</th><th>Штук</th><th>Сумма</th><th></th></tr></thead>
+      <tbody>
+        {% for item in cart %}
+        <tr>
+          <td>{{ item.model.name }}<br><span class="method">{{ item.model.manufacturer }} {{ item.model.model_name }}</span></td>
+          <td class="num">{{ item.model.price|money }}</td>
+          <td>
+            {% if can.procure %}
+            <form method="post" action="/procurement/line" class="qty">
+              <input type="hidden" name="line_id" value="{{ item.line.id }}">
+              <input name="quantity" type="number" min="0" max="30" value="{{ item.line.quantity }}">
+              <button type="submit">Ок</button>
+            </form>
+            {% else %}
+            {{ item.line.quantity }}
+            {% endif %}
+          </td>
+          <td class="num">{{ item.sum|money }}</td>
+          <td>
+            {% if can.procure %}
+            <form method="post" action="/procurement/line">
+              <input type="hidden" name="line_id" value="{{ item.line.id }}">
+              <input type="hidden" name="quantity" value="0">
+              <button class="tiny" type="submit">убрать</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p>К оплате за технику, без установки: <b>{{ cart_sum|money }}</b>. Установка добавится в цену карточки при вводе.</p>
+    {% if can.procure %}
+    <form method="post" action="/procurement/commission">
+      <button type="submit" class="solid">Ввести в эксплуатацию</button>
+    </form>
+    {% endif %}
+    {% else %}
+    <p class="empty">Корзина пустая. Соберите её на странице закупок.</p>
+    {% endif %}
+  </section>
+  {% include "_checklist.html" %}
+</div>
+{% endblock %}

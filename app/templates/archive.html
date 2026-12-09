@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block body %}
+<p class="crumbs"><a href="/plan">Снятие с эксплуатации</a> · архив</p>
+<h1>Архив вывода</h1>
+<p class="lead">Сюда попадает техника, которую сняли с витрины. Карточка хранит, когда её ввели, когда вывели и что с ней сделали. На витрине её больше нет.</p>
+{% if devices %}
+<table>
+  <thead>
+    <tr>
+      <th>Устройство</th>
+      <th>Введено</th>
+      <th>Выведено</th>
+      <th>Как</th>
+      <th>Покупка</th>
+      <th>Остаток</th>
+      <th>Затраты на вывод</th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for device in devices %}
+    <tr>
+      <td>
+        <a href="/devices/{{ device.id }}">{{ device.name }}</a><br>
+        <span class="method">{{ types[device.equipment_type] }} · {{ device.inventory_number }}{% if device.manufacturer %} · {{ device.manufacturer }} {{ device.model_name }}{% endif %}</span>
+      </td>
+      <td>{{ device.commissioned_month|month }}</td>
+      <td>{% if device.retired_month %}{{ device.retired_month|month }}{% else %}—{% endif %}</td>
+      <td>{{ disposal[device.disposal_method] if device.disposal_method else "—" }}</td>
+      <td class="num">{{ device.purchase_price|money }}</td>
+      <td class="num">{{ device.residual_value|money }}</td>
+      <td class="num">{{ device.disposal_cost|money }}</td>
+      <td>
+        {% if can.archive %}
+        <form method="post" action="/devices/{{ device.id }}/restore"><button type="submit">Вернуть</button></form>
+        <form method="post" action="/devices/{{ device.id }}/delete"><button type="submit" class="danger">Удалить из базы</button></form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">Архив пуст. Снятая техника появится здесь, а не на витрине.</p>
+{% endif %}
+{% endblock %}

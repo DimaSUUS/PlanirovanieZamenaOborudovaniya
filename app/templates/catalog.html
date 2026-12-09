@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block body %}
+<p class="eyebrow">С чем сравниваем технику в работе</p>
+<h1>Каталог замены</h1>
+<p class="lead">Замена считается только на ту же позицию, но новую. Коммутатор на 24 порта не сравнивается с коммутатором на 8, струйный принтер — с лазерным.</p>
+
+<section class="cards">
+  {% for model in models %}
+  <article class="card model-card">
+    <div class="card-kicker"><span>{{ types[model.equipment_type] }}</span><span>{{ model.manufacturer }}</span></div>
+    <h2>{{ model.name }}</h2>
+    <p>{{ model.model_name }}</p>
+    <dl class="figures">
+      <div><dt>Покупка</dt><dd>{{ model.price|money }}</dd></div>
+      <div><dt>В месяц</dt><dd>{{ model.monthly_cost|money }}</dd></div>
+      <div><dt>Рост</dt><dd>{{ model.cost_growth|percent }}</dd></div>
+      <div><dt>Установка</dt><dd>{{ model.install_cost|money }}</dd></div>
+      <div><dt>Миграция</dt><dd>{{ model.migration_cost|money }}</dd></div>
+    </dl>
+    {% if model.notes %}<p class="method">{{ model.notes }}</p>{% endif %}
+    {% if can.catalog %}
+    <div class="actions">
+      <a class="text-link" href="/models?edit={{ model.id }}">Изменить</a>
+      <form method="post" action="/models/{{ model.id }}/delete"><button class="ghost" type="submit">Удалить</button></form>
+    </div>
+    {% endif %}
+  </article>
+  {% endfor %}
+</section>
+
+{% if can.catalog %}
+<h2>{% if editing %}Правка «{{ editing.name }}»{% else %}Новая модель{% endif %}</h2>
+<form method="post" action="{% if editing %}/models/{{ editing.id }}{% else %}/models{% endif %}" class="panel form-grid">
+  <label>Название <input name="name" required value="{{ editing.name if editing else '' }}"></label>
+  <label>Тип
+    <select name="equipment_type">
+      {% for code, label in types.items() %}
+      <option value="{{ code }}" {% if editing and editing.equipment_type == code %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Производитель <input name="manufacturer" value="{{ editing.manufacturer if editing else '' }}"></label>
+  <label>Модель <input name="model_name" value="{{ editing.model_name if editing else '' }}"></label>
+  <label>Цена, ₽ <input name="price" required value="{{ editing.price if editing else '' }}"></label>
+  <label>Установка, ₽ <input name="install_cost" value="{{ editing.install_cost if editing else '0' }}"></label>
+  <label>Миграция, ₽ <input name="migration_cost" value="{{ editing.migration_cost if editing else '0' }}"></label>
+  <label>Расходы в месяц, ₽ <input name="monthly_cost" required value="{{ editing.monthly_cost if editing else '' }}"></label>
+  <label>Рост расходов, % в месяц <input name="cost_growth" value="{{ '%.2f'|format(editing.cost_growth|float * 100) if editing else '0' }}"></label>
+  <label>Мощность, Вт <input name="power_w" value="{{ editing.power_w if editing and editing.power_w else '' }}"></label>
+  <label class="wide">Заметка <input name="notes" value="{{ editing.notes if editing else '' }}"></label>
+  <div class="wide"><button type="submit">{% if editing %}Обновить{% else %}Добавить{% endif %}</button></div>
+</form>
+{% else %}
+<p class="hint">Цены каталога меняет экономист или администратор.</p>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block body %}
+<section class="login">
+  <p class="eyebrow">Учёт оборудования и срок замены</p>
+  <h1>ИП Дмитрий Шевченко</h1>
+  <p class="lead">Система сравнивает, что дешевле на выбранном горизонте: оставить технику или заменить её.</p>
+  <form method="post" action="/login" class="panel">
+    <label>Логин <input name="username" autocomplete="username" required autofocus></label>
+    <label>Пароль <input name="password" type="password" autocomplete="current-password" required></label>
+    <button type="submit">Войти</button>
+  </form>
+  <table class="accounts">
+    <tr><th>Кто входит</th><th>Логин</th><th>Пароль</th><th></th></tr>
+    <tr>
+      <td>Администратор, Дмитрий Шевченко</td><td>admin</td><td>admin</td>
+      <td><form method="post" action="/login"><input type="hidden" name="username" value="admin"><input type="hidden" name="password" value="admin"><button type="submit">Войти</button></form></td>
+    </tr>
+    <tr>
+      <td>Руководитель, Анна Орлова</td><td>director</td><td>director</td>
+      <td><form method="post" action="/login"><input type="hidden" name="username" value="director"><input type="hidden" name="password" value="director"><button type="submit">Войти</button></form></td>
+    </tr>
+    <tr>
+      <td>Инженер, Павел Морозов</td><td>engineer</td><td>engineer</td>
+      <td><form method="post" action="/login"><input type="hidden" name="username" value="engineer"><input type="hidden" name="password" value="engineer"><button type="submit">Войти</button></form></td>
+    </tr>
+    <tr>
+      <td>Экономист, Мария Соколова</td><td>economist</td><td>economist</td>
+      <td><form method="post" action="/login"><input type="hidden" name="username" value="economist"><input type="hidden" name="password" value="economist"><button type="submit">Войти</button></form></td>
+    </tr>
+  </table>
+</section>
+{% endblock %}
