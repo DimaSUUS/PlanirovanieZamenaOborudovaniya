@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import secrets
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -74,14 +75,36 @@ class User(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(String(64), unique=True)
-    password_hash: Mapped[str] = mapped_column(String(64))
+    password_hash: Mapped[str] = mapped_column(String(200))
     full_name: Mapped[str] = mapped_column(String(200))
     role: Mapped[str] = mapped_column(String(32))
     duty: Mapped[str] = mapped_column(Text, default="")
 
 
-def password_hash(password: str) -> str:
-    return hashlib.sha256(password.encode("utf-8")).hexdigest()
+_PBKDF2_ROUNDS = 100_000
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, _PBKDF2_ROUNDS)
+    return f"pbkdf2${salt.hex()}${digest.hex()}"
+
+
+def verify_password(password: str, stored: str) -> tuple[bool, bool]:
+    """Пара: пароль подошёл, хеш ещё без соли и его пора заменить."""
+    if stored.startswith("pbkdf2$"):
+        try:
+            _, salt_hex, digest_hex = stored.split("$")
+            digest = hashlib.pbkdf2_hmac(
+                "sha256", password.encode("utf-8"), bytes.fromhex(salt_hex), _PBKDF2_ROUNDS
+            )
+        except ValueError:
+            return False, False
+        return secrets.compare_digest(digest.hex(), digest_hex), False
+    legacy = hashlib.sha256(password.encode("utf-8")).hexdigest()
+    if len(stored) == len(legacy) and secrets.compare_digest(legacy, stored):
+        return True, True
+    return False, False
 
 
 class Expense(Base):
@@ -411,28 +434,28 @@ def seed(db) -> None:
         [
             User(
                 username=os.environ.get("ADMIN_USER", "admin"),
-                password_hash=password_hash(admin_password),
+                password_hash=hash_password(admin_password),
                 full_name="Дмитрий Шевченко",
                 role="admin",
                 duty="Владелец. Ведёт учётные записи и часы системы, может выполнить любую операцию.",
             ),
             User(
                 username="director",
-                password_hash=password_hash("director"),
+                password_hash=hash_password("director"),
                 full_name="Анна Орлова",
                 role="director",
                 duty="Смотрит витрину и план снятия, задаёт горизонт и дисконт, сохраняет расчёт к отчёту.",
             ),
             User(
                 username="engineer",
-                password_hash=password_hash("engineer"),
+                password_hash=hash_password("engineer"),
                 full_name="Павел Морозов",
                 role="engineer",
                 duty="Ведёт карточки техники, записывает расходы и ремонты, снимает оборудование с эксплуатации.",
             ),
             User(
                 username="economist",
-                password_hash=password_hash("economist"),
+                password_hash=hash_password("economist"),
                 full_name="Мария Соколова",
                 role="economist",
                 duty="Ведёт каталог замены, проверяет прогноз расходов, задаёт горизонт и сохраняет расчёт.",

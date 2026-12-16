@@ -1,6 +1,9 @@
+import hashlib
+
 from fastapi.testclient import TestClient
 
-from app.db import reset_engine
+from app.db import User, open_session, reset_engine
+from app.db import hash_password, verify_password
 from app.main import app
 
 
@@ -258,6 +261,38 @@ def test_replacement_month_stays_put_when_the_clock_moves(tmp_path, monkeypatch)
         assert "Снять в феврале 2025" in may.text
         assert "ещё 9 мес." in may.text
         assert "Снять в июне 2024" not in may.text
+
+
+def test_password_is_salted_and_old_hash_upgrades(tmp_path, monkeypatch):
+    first = hash_password("admin")
+    second = hash_password("admin")
+    assert first != second
+    assert first.startswith("pbkdf2$")
+    assert verify_password("admin", first) == (True, False)
+    assert verify_password("нет", first) == (False, False)
+
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ADMIN_USER", "admin")
+    monkeypatch.setenv("ADMIN_PASSWORD", "admin")
+    reset_engine()
+    with TestClient(app) as client:
+        session = open_session()
+        account = session.query(User).filter(User.username == "admin").one()
+        account.password_hash = hashlib.sha256(b"admin").hexdigest()
+        session.commit()
+        session.close()
+
+        page = client.post(
+            "/login",
+            data={"username": "admin", "password": "admin"},
+            follow_redirects=True,
+        )
+        assert "Парк пуст" in page.text
+        session = open_session()
+        stored = session.query(User).filter(User.username == "admin").one().password_hash
+        session.close()
+        assert stored.startswith("pbkdf2$")
+        assert verify_password("admin", stored) == (True, False)
 
 
 def _device_id(client: TestClient, inventory: str) -> int:

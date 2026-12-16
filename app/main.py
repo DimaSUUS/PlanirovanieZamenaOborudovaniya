@@ -39,7 +39,8 @@ from app.db import (
     CartLine,
     init_db,
     open_session,
-    password_hash,
+    hash_password,
+    verify_password,
     utcnow,
 )
 
@@ -1155,7 +1156,11 @@ async def login(request: Request, db: Session = Depends(get_db)):
     username = str(form.get("username") or "")
     password = str(form.get("password") or "")
     account = db.scalar(select(User).where(User.username == username))
-    if account is not None and account.password_hash == password_hash(password):
+    ok, upgrade = verify_password(password, account.password_hash) if account is not None else (False, False)
+    if ok and account is not None:
+        if upgrade:
+            account.password_hash = hash_password(password)
+            db.commit()
         request.session["user"] = account.username
         request.session["role"] = account.role
         request.session["full_name"] = account.full_name
