@@ -263,6 +263,51 @@ def test_replacement_month_stays_put_when_the_clock_moves(tmp_path, monkeypatch)
         assert "Снять в июне 2024" not in may.text
 
 
+def test_journal_records_who_changed_the_name(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ADMIN_USER", "admin")
+    monkeypatch.setenv("ADMIN_PASSWORD", "admin")
+    reset_engine()
+    with TestClient(app) as client:
+        client.post("/login", data={"username": "admin", "password": "admin"})
+        client.post(
+            "/devices",
+            data={
+                "name": "Тестовый сервер",
+                "inventory_number": "SRV-LOG",
+                "equipment_type": "server",
+                "manufacturer": "Dell",
+                "model_name": "PowerEdge T150",
+                "commissioned_month": "2026-05",
+                "forecast_method": "manual",
+                "forecast_base": "1000",
+                "forecast_growth": "0",
+                "purchase_price": "100000",
+            },
+        )
+        client.post(
+            "/devices/1",
+            data={
+                "name": "Другой сервер",
+                "inventory_number": "SRV-LOG",
+                "equipment_type": "server",
+                "manufacturer": "Dell",
+                "model_name": "PowerEdge T150",
+                "commissioned_month": "2026-05",
+                "forecast_method": "manual",
+                "forecast_base": "1000",
+                "forecast_growth": "0",
+                "purchase_price": "100000",
+            },
+        )
+        page = client.get("/journal")
+        assert page.status_code == 200
+        assert "admin" in page.text
+        assert "Тестовый сервер" in page.text
+        assert "Другой сервер" in page.text
+        assert "изменение" in page.text
+
+
 def test_password_is_salted_and_old_hash_upgrades(tmp_path, monkeypatch):
     first = hash_password("admin")
     second = hash_password("admin")

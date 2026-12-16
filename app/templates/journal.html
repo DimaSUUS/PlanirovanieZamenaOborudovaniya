@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Журнал</h1>
+<p class="lead">Кто менял данные, когда и с какого значения на какое. Запись делает база в момент изменения.</p>
+{% if rows %}
+<table>
+  <thead>
+    <tr>
+      <th>Когда</th>
+      <th>Кто</th>
+      <th>Что</th>
+      <th>Объект</th>
+      <th>Поле</th>
+      <th>Было</th>
+      <th>Стало</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td>{{ row.at }}</td>
+      <td>{{ row.username }}</td>
+      <td>{{ row.action }}</td>
+      <td>{{ tables.get(row.table_name, row.table_name) }} · {{ row.row_id }}</td>
+      <td>{{ fields.get(row.field, row.field) }}</td>
+      <td>{{ row.old_value if row.old_value is not none else "—" }}</td>
+      <td>{{ row.new_value if row.new_value is not none else "—" }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">Журнал пуст. Запись появится после первого изменения.</p>
+{% endif %}
+{% endblock %}

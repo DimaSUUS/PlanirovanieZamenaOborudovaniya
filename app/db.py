@@ -195,6 +195,142 @@ def reset_engine() -> None:
     SessionLocal = None
 
 
+class AuditActor(Base):
+    __tablename__ = "audit_actor"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(64), default="система")
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_log"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[str] = mapped_column(String(32))
+    username: Mapped[str] = mapped_column(String(64))
+    action: Mapped[str] = mapped_column(String(16))
+    table_name: Mapped[str] = mapped_column(String(64))
+    row_id: Mapped[str] = mapped_column(String(32))
+    field: Mapped[str] = mapped_column(String(64))
+    old_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    new_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+AUDIT_COLUMNS = {
+    "settings": ("current_month", "horizon", "discount_rate", "org_name", "plan_template"),
+    "equipment": (
+        "name", "equipment_type", "manufacturer", "model_name", "inventory_number",
+        "cpu", "ram_gb", "storage", "power_w", "commissioned_month", "purchase_price",
+        "residual_value", "disposal_cost", "status", "disposal_method", "notes",
+        "forecast_method", "forecast_base", "forecast_growth", "forecast_window",
+        "forecast_anchor", "service_until", "from_plan", "retired_month",
+    ),
+    "expenses": (
+        "equipment_id", "month", "category", "amount", "description",
+        "repair_kind", "exclude_from_forecast",
+    ),
+    "replacement_models": (
+        "name", "equipment_type", "manufacturer", "model_name", "price",
+        "install_cost", "migration_cost", "monthly_cost", "cost_growth",
+        "power_w", "notes", "listed",
+    ),
+    "users": ("username", "password_hash", "full_name", "role", "duty"),
+    "cart_lines": ("model_id", "quantity"),
+    "calculations": (
+        "equipment_id", "as_of_month", "horizon", "discount_rate", "summary", "total",
+    ),
+}
+HIDDEN_AUDIT = {("users", "password_hash")}
+AUDIT_TABLES = {
+    "settings": "Настройки",
+    "equipment": "Оборудование",
+    "expenses": "Расходы",
+    "replacement_models": "Каталог",
+    "users": "Пользователи",
+    "cart_lines": "Корзина",
+    "calculations": "Сохранённый расчёт",
+}
+AUDIT_FIELDS = {
+    "name": "Название",
+    "equipment_type": "Тип",
+    "manufacturer": "Производитель",
+    "model_name": "Модель",
+    "inventory_number": "Инвентарный номер",
+    "current_month": "Текущий месяц",
+    "horizon": "Горизонт",
+    "discount_rate": "Дисконт",
+    "org_name": "Организация",
+    "plan_template": "Шаблон закупок",
+    "status": "Статус",
+    "disposal_method": "Способ вывода",
+    "notes": "Заметки",
+    "price": "Цена",
+    "monthly_cost": "Расход в месяц",
+    "amount": "Сумма",
+    "role": "Роль",
+    "full_name": "Имя",
+    "username": "Логин",
+    "password_hash": "Пароль",
+    "quantity": "Количество",
+    "summary": "Решение",
+    "total": "Сумма решения",
+    "purchase_price": "Цена покупки",
+    "commissioned_month": "Месяц ввода",
+    "retired_month": "Месяц вывода",
+    "service_until": "Срок службы до",
+    "forecast_base": "База прогноза",
+    "forecast_growth": "Рост расходов",
+}
+
+
+def _audit_sql() -> str:
+    parts = []
+    for table, columns in AUDIT_COLUMNS.items():
+        for action, side in (("insert", "добавление"), ("delete", "удаление")):
+            row = "NEW" if action == "insert" else "OLD"
+            lines = []
+            for column in columns:
+                shown = "'скрыт'" if (table, column) in HIDDEN_AUDIT else f"{row}.{column}"
+                lines.append(
+                    "INSERT INTO audit_log (at, username, action, table_name, row_id, field, old_value, new_value) "
+                    f"VALUES (datetime('now'), (SELECT username FROM audit_actor WHERE id = 1), '{side}', "
+                    f"'{table}', {row}.id, '{column}', "
+                    + ("NULL" if action == "insert" else shown) + ", "
+                    + (shown if action == "insert" else "NULL") + ");"
+                )
+            parts.append(
+                f"DROP TRIGGER IF EXISTS audit_{table}_{action};\n"
+                f"CREATE TRIGGER audit_{table}_{action} AFTER {action.upper()} ON {table}\nBEGIN\n"
+                + "\n".join(lines) + "\nEND;"
+            )
+        lines = []
+        for column in columns:
+            shown_old = "'скрыт'" if (table, column) in HIDDEN_AUDIT else f"OLD.{column}"
+            shown_new = "'скрыт'" if (table, column) in HIDDEN_AUDIT else f"NEW.{column}"
+            lines.append(
+                "INSERT INTO audit_log (at, username, action, table_name, row_id, field, old_value, new_value) "
+                "SELECT datetime('now'), (SELECT username FROM audit_actor WHERE id = 1), 'изменение', "
+                f"'{table}', NEW.id, '{column}', {shown_old}, {shown_new} "
+                f"WHERE OLD.{column} IS NOT NEW.{column};"
+            )
+        parts.append(
+            f"DROP TRIGGER IF EXISTS audit_{table}_update;\n"
+            f"CREATE TRIGGER audit_{table}_update AFTER UPDATE ON {table}\nBEGIN\n"
+            + "\n".join(lines) + "\nEND;"
+        )
+    return "\n".join(parts)
+
+
+def install_audit_triggers() -> None:
+    setup_engine()
+    raw = _engine.raw_connection()
+    try:
+        raw.cursor().executescript(_audit_sql())
+        raw.commit()
+    finally:
+        raw.close()
+
+
 def init_db() -> None:
     setup_engine()
     Base.metadata.create_all(_engine)
@@ -203,8 +339,12 @@ def init_db() -> None:
         if db.scalar(select(Settings).limit(1)) is None:
             seed(db)
             db.commit()
+        if db.get(AuditActor, 1) is None:
+            db.add(AuditActor(id=1, username="система"))
+            db.commit()
     finally:
         db.close()
+    install_audit_triggers()
 
 
 def seed(db) -> None:

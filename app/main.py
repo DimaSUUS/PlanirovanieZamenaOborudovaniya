@@ -15,7 +15,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.responses import RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session, selectinload
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -37,6 +37,9 @@ from app.db import (
     Settings,
     User,
     CartLine,
+    AuditLog,
+    AUDIT_FIELDS,
+    AUDIT_TABLES,
     init_db,
     open_session,
     hash_password,
@@ -222,9 +225,11 @@ app.add_middleware(
 )
 
 
-def get_db():
+def get_db(request: Request):
     db = open_session()
     try:
+        username = request.session.get("user") or "система"
+        db.execute(text("UPDATE audit_actor SET username = :username"), {"username": username})
         yield db
     finally:
         db.close()
@@ -1958,6 +1963,21 @@ def commission_cart(request: Request, db: Session = Depends(get_db)):
     db.commit()
     flash(request, f"В эксплуатацию с {month_from(month)} введено {created} шт. Они уже на витрине.")
     return RedirectResponse("/", status_code=303)
+
+
+@app.get("/journal")
+def journal_page(request: Request, db: Session = Depends(get_db)):
+    settings = settings_row(db)
+    rows = list(db.scalars(select(AuditLog).order_by(AuditLog.id.desc()).limit(300)))
+    return render(
+        request,
+        "journal.html",
+        title="Журнал",
+        clock=month_label(settings.current_month),
+        rows=rows,
+        tables=AUDIT_TABLES,
+        fields=AUDIT_FIELDS,
+    )
 
 
 @app.get("/staff")
