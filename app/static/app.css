@@ -281,6 +281,7 @@ tr.is-best { background: var(--keep-soft); }
 .lg.gain::before { background: var(--gain); }
 .lg.loss::before { background: var(--keep); }
 .lg.pick::before { box-shadow: inset 0 0 0 2px var(--replace); }
+.lg.near::before { background: transparent; box-shadow: inset 0 0 0 1px var(--keep); outline: 1px dashed var(--keep); outline-offset: 1px; }
 .lg.closed::before { background: transparent; box-shadow: inset 0 0 0 1px var(--muted); }
 .plot { display: flex; gap: 3px; height: 96px; }
 .chart-block .plot { height: 150px; }

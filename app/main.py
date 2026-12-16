@@ -511,9 +511,19 @@ def analyze(equipment: Equipment, models: list[ReplacementModel], settings: Sett
     notes: list[str] = []
     history = forecast_totals(equipment, settings.current_month)
 
+    limit = (
+        months_between(settings.current_month, equipment.service_until)
+        if equipment.service_until
+        else None
+    )
+    # Срок службы длиннее горизонта: считаем до него, иначе скользящие 12 месяцев
+    # не видят будущий месяц и вдруг говорят «менять сейчас».
+    span = settings.horizon if limit is None or limit < 1 else max(settings.horizon, limit)
+    extended = limit is not None and limit > settings.horizon
+
     if method == "average":
         totals = [amount for _, amount in history]
-        old_costs, warnings = forecast_average(totals, equipment.forecast_window, settings.horizon)
+        old_costs, warnings = forecast_average(totals, equipment.forecast_window, span)
         notes.extend(warnings)
         if history and history[-1][0] < settings.current_month:
             notes.append(f"Среднее по истории до {month_from(history[-1][0])}.")
@@ -527,7 +537,7 @@ def analyze(equipment: Equipment, models: list[ReplacementModel], settings: Sett
         old_costs = forecast_shifted(
             Decimal(equipment.forecast_base),
             Decimal(equipment.forecast_growth or 0),
-            settings.horizon,
+            span,
             skip,
         )
 
@@ -546,6 +556,7 @@ def analyze(equipment: Equipment, models: list[ReplacementModel], settings: Sett
             install_cost=Decimal(model.install_cost),
             migration_cost=Decimal(model.migration_cost),
             monthly_cost=Decimal(model.monthly_cost),
+            cost_growth=Decimal(model.cost_growth or 0),
         )
         for model in same_type
     ]
@@ -556,17 +567,17 @@ def analyze(equipment: Equipment, models: list[ReplacementModel], settings: Sett
         Decimal(equipment.disposal_cost or 0),
         Decimal(settings.discount_rate or 0),
     )
-    limit = (
-        months_between(settings.current_month, equipment.service_until)
-        if equipment.service_until
-        else None
-    )
-    best, life_hold = _pick_scenario(result.scenarios, settings.horizon, limit)
+    best, life_hold = _pick_scenario(result.scenarios, span, limit)
     keep = result.keep
     assert best is not None and keep is not None
     if equipment.service_until:
+        window = (
+            f" Деньги складываются до этой даты, а не только на {settings.horizon} мес. горизонта."
+            if extended
+            else ""
+        )
         notes.append(
-            f"Срок службы до {month_from(equipment.service_until)} включительно. "
+            f"Срок службы до {month_from(equipment.service_until)} включительно.{window} "
             "После этой даты старое оборудование в сценариях не эксплуатируется."
         )
     if life_hold:
@@ -574,16 +585,34 @@ def analyze(equipment: Equipment, models: list[ReplacementModel], settings: Sett
             f"Раньше {month_from(equipment.service_until)} покупка дороже, чем оставить. "
             "Менять в последний месяц срока службы."
         )
-    elif best.kind == "replace" and not _life_ok(keep, settings.horizon, limit):
+    elif best.kind == "replace" and not _life_ok(keep, span, limit):
         notes.append("Вариант «не менять» исключён: он выходит за срок службы.")
-    savings = Decimal(0) if life_hold else keep.total - best.total
+    legal_replace = [
+        item
+        for item in result.scenarios
+        if item.kind == "replace" and _life_ok(item, span, limit)
+    ]
+    if _life_ok(keep, span, limit) or not legal_replace:
+        reference = keep.total
+    else:
+        deadline = max(legal_replace, key=lambda item: item.replacement_month or 0)
+        reference = deadline.total
+    savings = Decimal(0) if life_hold else reference - best.total
+    show_until = settings.horizon
+    if best.kind == "replace" and best.replacement_month:
+        show_until = min(span, max(settings.horizon, best.replacement_month))
     by_id = {model.id: model for model in same_type}
     if best.kind == "replace":
         when = add_months(settings.current_month, best.replacement_month or 1)
         chosen = best
         headline = f"Снять в {month_in(when)}"
+        where = (
+            f"До {month_from(equipment.service_until)}"
+            if extended
+            else f"На горизонте {settings.horizon} мес."
+        )
         subline = (
-            f"Купить «{best.model_name}». На горизонте {settings.horizon} мес. "
+            f"Купить «{best.model_name}». {where} "
             f"это дешевле, чем ничего не менять, на {format_money(savings)}."
         )
         status = "replace"
@@ -593,9 +622,18 @@ def analyze(equipment: Equipment, models: list[ReplacementModel], settings: Sett
                 f"До {month_from(equipment.service_until)} покупка дороже, чем оставить. "
                 f"Держать дольше нельзя, поэтому заменить в {month_in(when)}."
             )
+        elif not _life_ok(keep, span, limit):
+            subline = (
+                f"Купить «{best.model_name}». Это дешевле, чем менять в последний месяц срока, "
+                f"на {format_money(savings)}."
+            )
     else:
         headline = "Оставить в работе"
-        replacements = [item for item in result.scenarios if item.kind == "replace"]
+        replacements = [
+            item
+            for item in result.scenarios
+            if item.kind == "replace" and (item.replacement_month or 1) <= show_until
+        ]
         chosen = min(replacements, key=lambda item: item.total)
         when = add_months(settings.current_month, chosen.replacement_month or 1)
         gap = chosen.total - keep.total
@@ -641,19 +679,32 @@ def analyze(equipment: Equipment, models: list[ReplacementModel], settings: Sett
                 "when_in": when_in,
                 "month": None if scenario.kind == "keep" else point,
                 "total": scenario.total,
-                "delta": keep.total - scenario.total,
+                "delta": reference - scenario.total,
                 "is_best": scenario == best,
                 "kind": scenario.kind,
                 "month_index": scenario.replacement_month,
                 "model_id": scenario.model_id,
                 "share": bar_share(scenario.total, scale),
                 "short": short,
-                "closed": not _life_ok(scenario, settings.horizon, limit),
+                "closed": not _life_ok(scenario, span, limit),
             }
         )
 
-    chart = _benefit_chart(rows, status)
-    chart_read, chart_brief = _chart_copy(chart, status, offer, savings, gap, life_hold)
+    visible = [
+        row
+        for row in rows
+        if row["kind"] == "keep" or (row["month_index"] or 0) <= show_until
+    ]
+    chart = _benefit_chart(visible, status)
+    chart_read, chart_brief = _chart_copy(
+        chart,
+        status,
+        offer,
+        savings,
+        gap,
+        life_hold,
+        "срока службы" if extended else "горизонта",
+    )
 
     flows = best.flows
     flow_scale = max(flows) if flows else Decimal(0)
@@ -758,16 +809,17 @@ def _pick_scenario(scenarios, horizon: int, limit: int | None):
     allowed = [item for item in scenarios if _life_ok(item, horizon, limit)]
     if not allowed:
         allowed = [item for item in scenarios if item.kind == "replace" and item.replacement_month == 1]
-    keep = next(item for item in scenarios if item.kind == "keep")
     replacements = [item for item in allowed if item.kind == "replace"]
     if any(item.kind == "keep" for item in allowed) or not replacements:
         best = min(allowed, key=lambda item: (item.total, -_later_month(item, horizon)))
         return best, False
-    better = [item for item in replacements if item.total < keep.total]
-    if better:
-        best = min(better, key=lambda item: (item.total, -_later_month(item, horizon)))
-        return best, False
+    # «Не менять» здесь уже нельзя: его сумма включает месяцы после срока службы.
+    # Сравниваем с покупкой в последний законный месяц, а не с этой суммой.
     last = max(replacements, key=lambda item: item.replacement_month or 0)
+    earlier = [item for item in replacements if item is not last and item.total < last.total]
+    if earlier:
+        best = min(earlier, key=lambda item: (item.total, -_later_month(item, horizon)))
+        return best, False
     return last, True
 
 
@@ -1016,7 +1068,15 @@ def _signed_short(value: Decimal) -> str:
     return ("+" if amount > 0 else "−") + text
 
 
-def _chart_copy(chart: list[dict], status: str, offer: dict, savings: Decimal, gap: Decimal, life_hold: bool = False):
+def _chart_copy(
+    chart: list[dict],
+    status: str,
+    offer: dict,
+    savings: Decimal,
+    gap: Decimal,
+    life_hold: bool = False,
+    scope: str = "горизонта",
+):
     if not chart:
         return "", ""
     if status == "replace" and life_hold:
@@ -1044,7 +1104,7 @@ def _chart_copy(chart: list[dict], status: str, offer: dict, savings: Decimal, g
         if below:
             full += (
                 f" С {below['when_in']} столбик уже под нулём: если тянуть до этого месяца, "
-                f"покупка не успевает окупиться до конца горизонта."
+                f"покупка не успевает окупиться до конца {scope}."
             )
         return full, brief
     near = next(point for point in chart if point["mark"] == "near")
@@ -1143,6 +1203,8 @@ def dashboard(request: Request, db: Session = Depends(get_db)):
     decided = [card for card in visible if card["analysis"]["status"] != "blocked"]
     keep_sum = sum((card["analysis"]["keep_total"] for card in decided), Decimal(0))
     best_sum = sum((card["analysis"]["best_total"] for card in decided), Decimal(0))
+    # На карточке «держать до конца срока» экономия ноль. Разность полных сумм
+    # там отрицательная и не должна уменьшать экономию парка.
     rail, later = future_rail(settings.current_month, grain, waiting)
     return render(
         request,
@@ -1162,7 +1224,7 @@ def dashboard(request: Request, db: Session = Depends(get_db)):
         blocked_count=sum(1 for card in visible if card["analysis"]["status"] == "blocked"),
         keep_sum=keep_sum,
         best_sum=best_sum,
-        saving_sum=keep_sum - best_sum,
+        saving_sum=sum((card["analysis"]["savings"] or Decimal(0) for card in decided), Decimal(0)),
         next_month=add_months(settings.current_month, 1),
         can_prev=settings.current_month > MIN_MONTH,
         can_next=settings.current_month < MAX_MONTH,
@@ -1172,8 +1234,14 @@ def dashboard(request: Request, db: Session = Depends(get_db)):
 @app.get("/plan")
 def plan_page(request: Request, db: Session = Depends(get_db)):
     settings, visible, _, _ = load_park(db)
+    depth = settings.horizon
+    for card in visible:
+        away = card["analysis"].get("away")
+        if card["analysis"]["status"] == "replace" and away:
+            depth = max(depth, int(away))
+    depth = min(depth, 60)
     slots = []
-    for offset in range(1, settings.horizon + 1):
+    for offset in range(1, depth + 1):
         month = add_months(settings.current_month, offset)
         slots.append(
             {
@@ -1196,6 +1264,7 @@ def plan_page(request: Request, db: Session = Depends(get_db)):
         settings=settings,
         clock=month_label(settings.current_month),
         slots=slots,
+        depth=depth,
         replacements=[card for card in visible if card["analysis"]["status"] == "replace"],
         stays=[card for card in visible if card["analysis"]["status"] == "keep"],
         blocked=[card for card in visible if card["analysis"]["status"] == "blocked"],

@@ -44,6 +44,7 @@ class ModelOption:
     install_cost: Decimal
     migration_cost: Decimal
     monthly_cost: Decimal
+    cost_growth: Decimal = Decimal(0)
 
 
 @dataclass(frozen=True)
@@ -154,14 +155,18 @@ def replacement_flows(
     disposal_cost: Decimal,
 ) -> list[Decimal]:
     initial = net_replacement_cost(model, residual_value, disposal_cost)
+    factor = Decimal(1) + model.cost_growth
+    grown = model.monthly_cost
     flows = []
     for index, old in enumerate(old_costs, start=1):
         if index < replacement_month:
             flows.append(old)
         elif index == replacement_month:
             flows.append(initial + model.monthly_cost)
+            grown = model.monthly_cost * factor
         else:
-            flows.append(model.monthly_cost)
+            flows.append(grown)
+            grown *= factor
     return flows
 
 

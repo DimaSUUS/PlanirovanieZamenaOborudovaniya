@@ -132,6 +132,30 @@ def test_printer_peak_walks_closer_as_clock_advances():
     assert month(4) == 1
 
 
+def test_growing_replacement_cost_stays_on_the_same_calendar_month():
+    """Новая техника дорожает со своего месяца, окно до конца срока не скользит."""
+    model = ModelOption(
+        1,
+        "Струйный с СНПЧ",
+        Decimal("24000"),
+        Decimal("2500"),
+        Decimal("500"),
+        Decimal("6200"),
+        Decimal("0.03"),
+    )
+
+    def age(skip: int) -> int:
+        horizon = 24 - skip + 1
+        old = forecast_shifted(Decimal("6200"), Decimal("0.03"), horizon, skip)
+        result = compare(old, [model], Decimal("0"), Decimal("0"), Decimal("0"))
+        assert result.best is not None and result.best.replacement_month is not None
+        return skip + result.best.replacement_month - 1
+
+    assert age(0) == 13
+    assert age(4) == 13
+    assert age(12) == 13
+
+
 def test_negative_net_cost_is_allowed():
     model = ModelOption(1, "Дорогой возврат", Decimal("100"), Decimal("0"), Decimal("0"), Decimal("10"))
     assert net_replacement_cost(model, Decimal("250"), Decimal("20")) == Decimal("-130")

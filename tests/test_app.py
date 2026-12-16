@@ -220,6 +220,46 @@ def test_service_life_holds_until_the_last_month(tmp_path, monkeypatch):
         assert "Снять в мае 2027" not in short.text
 
 
+def test_replacement_month_stays_put_when_the_clock_moves(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ADMIN_USER", "admin")
+    monkeypatch.setenv("ADMIN_PASSWORD", "admin")
+    reset_engine()
+
+    with TestClient(app) as client:
+        client.post("/login", data={"username": "admin", "password": "admin"})
+        client.post("/settings", data={"horizon": "12", "discount": "0"})
+        client.post(
+            "/devices",
+            data={
+                "name": "Струйный с СНПЧ",
+                "inventory_number": "PR-PLAN",
+                "equipment_type": "printer",
+                "manufacturer": "Epson",
+                "model_name": "EcoTank L3250",
+                "commissioned_month": "2024-01",
+                "service_until": "2026-01",
+                "forecast_method": "manual",
+                "forecast_anchor": "2024-01",
+                "forecast_base": "6200",
+                "forecast_growth": "3",
+                "purchase_price": "27000",
+            },
+        )
+        client.post("/clock", data={"month": "2024-04", "next": "/"})
+        april = client.get("/")
+        assert "Снять в феврале 2025" in april.text
+        assert "ещё 10 мес." in april.text
+        assert "Снять в мае 2024" not in april.text
+        assert "Снять в июне 2024" not in april.text
+
+        client.post("/clock", data={"month": "2024-05", "next": "/"})
+        may = client.get("/")
+        assert "Снять в феврале 2025" in may.text
+        assert "ещё 9 мес." in may.text
+        assert "Снять в июне 2024" not in may.text
+
+
 def _device_id(client: TestClient, inventory: str) -> int:
     page = client.get("/")
     marker = f"{inventory}"
