@@ -1,10 +1,14 @@
 import hashlib
+from decimal import Decimal
 
+import pytest
 from fastapi.testclient import TestClient
 
-from app.db import User, open_session, reset_engine
+from app.db import Equipment, User, encrypted_path, open_session, reset_engine, sqlite_path
 from app.db import hash_password, verify_password
+from app.ecology import ecology_report
 from app.main import app
+from app.source import sample_rows
 
 
 def test_showcase_follows_the_clock(tmp_path, monkeypatch):
@@ -480,6 +484,102 @@ def test_password_is_salted_and_old_hash_upgrades(tmp_path, monkeypatch):
         session.close()
         assert stored.startswith("pbkdf2$")
         assert verify_password("admin", stored) == (True, False)
+
+
+def test_source_import_copies_rows_and_skips_known_inventory(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ADMIN_USER", "admin")
+    monkeypatch.setenv("ADMIN_PASSWORD", "admin")
+    monkeypatch.delenv("DB_KEY", raising=False)
+    reset_engine()
+    with TestClient(app) as client:
+        client.post("/login", data={"username": "director", "password": "director"})
+        assert "Забрать из источника" not in client.get("/registry").text
+        denied = client.post("/registry/import", follow_redirects=True)
+        assert "нет в вашей роли" in denied.text
+
+        client.post("/login", data={"username": "admin", "password": "admin"})
+        monkeypatch.setattr("app.main.load_source_rows", sample_rows)
+        brought = client.post("/registry/import", follow_redirects=True)
+        assert "Сканер договоров" in brought.text
+        assert "Одна и та же техника" in brought.text
+        assert "Из источника добавлено 3" in brought.text
+        again = client.post("/registry/import", follow_redirects=True)
+        assert "добавлено 0" in again.text
+        assert "Уже были в реестре: 3" in again.text
+
+        session = open_session()
+        first = session.query(Equipment).filter(Equipment.inventory_number == "SRC-CAM-1").one()
+        second = session.query(Equipment).filter(Equipment.inventory_number == "SRC-CAM-2").one()
+        assert first.source_checksum == second.source_checksum
+        assert first.source_owner == "Склад"
+        assert first.source_volume_mb == 18000
+        session.close()
+        ecology = client.get("/ecology")
+        assert "Повтор уже записанной техники" in ecology.text
+
+
+def test_ecology_index_falls_when_a_copy_uses_half_the_energy():
+    class Box:
+        def __init__(self, **kwargs):
+            self.__dict__.update(kwargs)
+
+    def device(number):
+        return Box(
+            id=number,
+            name=f"Сервер {number}",
+            serial_number="SAME",
+            source_checksum="",
+            manufacturer="Dell",
+            model_name="T150",
+            purchase_price=Decimal("10000"),
+            power_w=100,
+            forecast_base=Decimal("1000"),
+            service_until=None,
+        )
+
+    settings = Box(current_month="2026-05", energy_hours=176, energy_tariff=Decimal("8.50"))
+    cards = [
+        {"device": device(1), "analysis": {"status": "keep", "life_hold": False, "savings": Decimal(0), "headline": "Оставить в работе"}, "replacement_power": 100},
+        {"device": device(2), "analysis": {"status": "keep", "life_hold": False, "savings": Decimal(0), "headline": "Оставить в работе"}, "replacement_power": 100},
+    ]
+    report = ecology_report(cards, settings)
+    assert report["index"] == 73
+    assert report["parts"][0]["score"] == 50
+    assert report["parts"][3]["score"] == 50
+    assert "Повтор" in report["advice"][0]["text"]
+
+
+def test_database_file_is_sealed_and_rejects_the_wrong_key(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ADMIN_USER", "admin")
+    monkeypatch.setenv("ADMIN_PASSWORD", "admin")
+    monkeypatch.delenv("DB_KEY", raising=False)
+    reset_engine()
+    with TestClient(app) as client:
+        client.post("/login", data={"username": "admin", "password": "admin"}, follow_redirects=True)
+    assert sqlite_path().exists()
+    assert not encrypted_path().exists()
+
+    monkeypatch.setenv("DB_KEY", "test-key")
+    reset_engine()
+    with TestClient(app) as client:
+        page = client.post(
+            "/login",
+            data={"username": "admin", "password": "admin"},
+            follow_redirects=True,
+        )
+        assert "Парк пуст" in page.text
+        assert not sqlite_path().exists()
+        blob = encrypted_path().read_bytes()
+        assert blob.startswith(b"PZENC1")
+        assert not blob.startswith(b"SQLite format 3")
+
+    monkeypatch.setenv("DB_KEY", "wrong-key")
+    reset_engine()
+    with pytest.raises(Exception, match="не подходит"):
+        with TestClient(app):
+            pass
 
 
 def _device_id(client: TestClient, inventory: str) -> int:

@@ -15,6 +15,9 @@
       {% for other in duplicates %}<a href="/devices/{{ other.id }}">{{ other.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}.
     </p>
     {% endif %}
+    {% if device.source_owner or device.source_volume_mb or device.source_created %}
+    <p class="note">Из внешнего источника{% if device.source_owner %}, владелец {{ device.source_owner }}{% endif %}{% if device.source_volume_mb %}, объём {{ device.source_volume_mb }} МБ{% endif %}{% if device.source_created %}. Создано {{ device.source_created }}{% endif %}{% if device.source_modified %}, изменено {{ device.source_modified }}{% endif %}{% if device.source_accessed %}, открывалось {{ device.source_accessed }}{% endif %}.</p>
+    {% endif %}
   </div>
   <dl class="figures tall">
     <div><dt>Без замены</dt><dd class="ink-keep">{{ analysis.keep_total|money }}</dd></div>

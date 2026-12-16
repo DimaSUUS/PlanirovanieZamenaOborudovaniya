@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block body %}
+<p class="eyebrow">Парк, а не архив файлов</p>
+<h1>Экология</h1>
+<p class="lead">Индекс от 0 до 100, выше — лучше. Веса: избыточность 0,25, устаревание 0,25, полнота карточек 0,20, энергия 0,30. Киловатт-часы считаются от мощности и тарифа. Рублёвый прогноз на карточках не меняется.</p>
+
+{% if report.index is none %}
+<p class="empty">В работе нет техники, индекс не считается.</p>
+{% else %}
+<section class="stats">
+  <article class="stat-gain">
+    <span>Индекс</span>
+    <strong>{{ report.index }}</strong>
+  </article>
+  <article>
+    <span>Энергия парка</span>
+    <strong>{{ report.kwh_text }}</strong>
+    <small>{{ report.energy_text }} в месяц при текущем тарифе</small>
+  </article>
+</section>
+{% for part in report.parts %}
+<section class="panel meter-block">
+  <p><strong>{{ part.title }}</strong> · вес {{ part.weight }} · {{ part.score }} из 100</p>
+  <div class="meter"><i style="width: {{ part.score }}%"></i></div>
+  <p class="hint">{{ part.detail }}</p>
+</section>
+{% endfor %}
+<h2>Что сделать</h2>
+{% if report.advice %}
+<ul class="stay-list">
+  {% for item in report.advice %}
+  <li>
+    <a href="{{ item.href }}">{{ item.title }}</a>
+    <span>{{ item.text }}</span>
+    {% if item.effect %}<span>{{ item.effect }}</span>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="empty">Замечаний нет: повторов нет, карточки заполнены, снимать раньше срока не нужно.</p>
+{% endif %}
+{% endif %}
+
+<p class="hint">кВт⋅ч за месяц = мощность, Вт × часы / 1000. Рубли энергии = кВт⋅ч × тариф.</p>
+{% if can.settings %}
+<form method="post" action="/ecology" class="toolbar">
+  <label>Тариф, ₽ за кВт⋅ч
+    <input name="tariff" required value="{{ '%.2f'|format(report.tariff|float) }}">
+  </label>
+  <label>Часы работы в месяц
+    <input name="hours" type="number" min="1" max="744" required value="{{ report.hours }}">
+  </label>
+  <button type="submit">Пересчитать</button>
+</form>
+{% else %}
+<p class="hint">Тариф {{ '%.2f'|format(report.tariff|float) }} ₽/кВт⋅ч, {{ report.hours }} ч в месяц. Меняют руководитель, экономист или администратор.</p>
+{% endif %}
+{% endblock %}

@@ -3,6 +3,9 @@
 <p class="eyebrow">Вся техника в базе</p>
 <h1>Реестр</h1>
 <p class="lead">Поиск по названию, инвентарному номеру, типу и модели. Заголовок столбца меняет порядок.</p>
+{% if can.equipment %}
+<form method="post" action="/registry/import"><button type="submit">Забрать из источника</button></form>
+{% endif %}
 {% if duplicates %}
 <h2>Одна и та же техника</h2>
 <ul class="stay-list">

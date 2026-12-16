@@ -46,7 +46,12 @@ from app.db import (
     hash_password,
     verify_password,
     utcnow,
+    db_key,
+    seal_database,
+    unseal_database,
 )
+from app.ecology import ecology_report
+from app.source import SourceError, import_rows, load_source_rows
 
 BASE_DIR = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
@@ -209,25 +214,35 @@ app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 @app.middleware("http")
 async def require_login(request: Request, call_next):
     path = request.url.path
-    if path.startswith("/static") or path == "/login":
+    if path.startswith("/static"):
         return await call_next(request)
-    if not request.session.get("user"):
-        return RedirectResponse("/login", status_code=303)
-    if not request.session.get("role"):
-        request.session.clear()
-        return RedirectResponse("/login", status_code=303)
-    username = request.session.get("user")
-    db = open_session()
+    if db_key():
+        try:
+            unseal_database()
+        except RuntimeError as error:
+            return Response(str(error), status_code=500, media_type="text/plain; charset=utf-8")
     try:
-        account = db.scalar(select(User).where(User.username == username))
+        if path != "/login":
+            if not request.session.get("user"):
+                return RedirectResponse("/login", status_code=303)
+            if not request.session.get("role"):
+                request.session.clear()
+                return RedirectResponse("/login", status_code=303)
+            username = request.session.get("user")
+            db = open_session()
+            try:
+                account = db.scalar(select(User).where(User.username == username))
+            finally:
+                db.close()
+            if account is None:
+                request.session.clear()
+                return RedirectResponse("/login", status_code=303)
+            request.session["role"] = account.role
+            request.session["full_name"] = account.full_name
+        return await call_next(request)
     finally:
-        db.close()
-    if account is None:
-        request.session.clear()
-        return RedirectResponse("/login", status_code=303)
-    request.session["role"] = account.role
-    request.session["full_name"] = account.full_name
-    return await call_next(request)
+        if db_key():
+            seal_database()
 
 
 app.add_middleware(
@@ -1253,6 +1268,54 @@ def dashboard(request: Request, db: Session = Depends(get_db)):
     )
 
 
+@app.get("/ecology")
+def ecology_page(request: Request, db: Session = Depends(get_db)):
+    settings, visible, _, _ = load_park(db)
+    models = load_models(db)
+    prepared = []
+    for card in visible:
+        twin = same_replacement(card["device"], models)
+        prepared.append(
+            {
+                "device": card["device"],
+                "analysis": card["analysis"],
+                "replacement_power": twin.power_w if twin is not None else None,
+            }
+        )
+    report = ecology_report(prepared, settings)
+    return render(
+        request,
+        "ecology.html",
+        title="Экология",
+        clock=month_label(settings.current_month),
+        settings=settings,
+        report=report,
+    )
+
+
+@app.post("/ecology")
+async def update_ecology(request: Request, db: Session = Depends(get_db)):
+    blocked = deny(request, "settings")
+    if blocked:
+        return blocked
+    form = await request.form()
+    settings = settings_row(db)
+    try:
+        tariff = parse_money(str(form.get("tariff") or ""), blank=None)
+        if tariff is None or tariff > Decimal("100"):
+            raise ValueError("Тариф — от 0 до 100 ₽ за кВт⋅ч.")
+        hours = int(str(form.get("hours") or "0"))
+        if not 1 <= hours <= 744:
+            raise ValueError("Часы работы — от 1 до 744 в месяц.")
+        settings.energy_tariff = tariff
+        settings.energy_hours = hours
+        db.commit()
+        flash(request, "Тариф и часы сохранены. Индекс пересчитан.")
+    except ValueError as error:
+        flash(request, str(error))
+    return RedirectResponse("/ecology", status_code=303)
+
+
 @app.get("/plan")
 def plan_page(request: Request, db: Session = Depends(get_db)):
     settings, visible, _, _ = load_park(db)
@@ -2049,6 +2112,22 @@ def _registry_hit(device: Equipment, needle: str) -> bool:
         if part
     )
     return needle in haystack.casefold()
+
+
+@app.post("/registry/import")
+def import_source(request: Request, db: Session = Depends(get_db)):
+    blocked = deny(request, "equipment")
+    if blocked:
+        return blocked
+    settings = settings_row(db)
+    try:
+        rows = load_source_rows()
+    except SourceError as error:
+        flash(request, str(error))
+        return RedirectResponse("/registry", status_code=303)
+    created, skipped = import_rows(db, rows, settings.current_month, TYPES)
+    flash(request, f"Из источника добавлено {created}. Уже были в реестре: {skipped}.")
+    return RedirectResponse("/registry", status_code=303)
 
 
 @app.get("/registry")

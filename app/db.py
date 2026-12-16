@@ -5,10 +5,12 @@ from __future__ import annotations
 import hashlib
 import os
 import secrets
+import sqlite3
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Numeric, String, Text, create_engine, event, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 from sqlalchemy.pool import NullPool
@@ -35,6 +37,8 @@ class Settings(Base):
     discount_rate: Mapped[Decimal] = mapped_column(Numeric(6, 4), default=Decimal("0"))
     org_name: Mapped[str] = mapped_column(String(200), default="Учебная организация")
     plan_template: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    energy_tariff: Mapped[Decimal] = mapped_column(Numeric(8, 2), default=Decimal("8.50"))
+    energy_hours: Mapped[int] = mapped_column(Integer, default=176)
 
 
 class Equipment(Base):
@@ -47,6 +51,11 @@ class Equipment(Base):
     model_name: Mapped[str] = mapped_column(String(120), default="")
     serial_number: Mapped[str] = mapped_column(String(120), default="")
     source_checksum: Mapped[str] = mapped_column(String(64), default="")
+    source_volume_mb: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    source_owner: Mapped[str] = mapped_column(String(200), default="")
+    source_created: Mapped[str] = mapped_column(String(32), default="")
+    source_modified: Mapped[str] = mapped_column(String(32), default="")
+    source_accessed: Mapped[str] = mapped_column(String(32), default="")
     inventory_number: Mapped[str] = mapped_column(String(64), unique=True)
     cpu: Mapped[str] = mapped_column(String(120), default="")
     ram_gb: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -166,13 +175,99 @@ class Calculation(Base):
     equipment: Mapped[Equipment] = relationship(back_populates="calculations")
 
 
+_ENC_MAGIC = b"PZENC1"
+_derived_key: tuple[str, bytes, bytes] | None = None
+
+
+def db_key() -> str:
+    return os.environ.get("DB_KEY", "").strip()
+
+
+def sqlite_path() -> Path:
+    data_dir = Path(os.environ.get("DATA_DIR", DEFAULT_DATA))
+    data_dir.mkdir(parents=True, exist_ok=True)
+    return data_dir / "pzuvo.sqlite"
+
+
+def encrypted_path() -> Path:
+    return sqlite_path().with_name("pzuvo.sqlite.enc")
+
+
+def _derive_key(passphrase: str, salt: bytes) -> bytes:
+    global _derived_key
+    if _derived_key and _derived_key[0] == passphrase and _derived_key[1] == salt:
+        return _derived_key[2]
+    derived = hashlib.pbkdf2_hmac("sha256", passphrase.encode("utf-8"), salt, 100_000, dklen=32)
+    _derived_key = (passphrase, salt, derived)
+    return derived
+
+
+def _read_salt(blob: bytes) -> bytes | None:
+    if blob.startswith(_ENC_MAGIC) and len(blob) >= len(_ENC_MAGIC) + 16:
+        return blob[len(_ENC_MAGIC) : len(_ENC_MAGIC) + 16]
+    return None
+
+
+def unseal_database() -> None:
+    """Расшифровать файл базы, если он запечатан. Без DB_KEY ничего не делает."""
+    key = db_key()
+    if not key:
+        return
+    path = sqlite_path()
+    enc = encrypted_path()
+    if path.exists() and (not enc.exists() or path.stat().st_mtime >= enc.stat().st_mtime):
+        return
+    if not enc.exists():
+        return
+    blob = enc.read_bytes()
+    salt = _read_salt(blob)
+    if salt is None or len(blob) < len(_ENC_MAGIC) + 16 + 12 + 16:
+        raise RuntimeError("Файл базы повреждён.")
+    nonce = blob[len(_ENC_MAGIC) + 16 : len(_ENC_MAGIC) + 28]
+    token = blob[len(_ENC_MAGIC) + 28 :]
+    try:
+        raw = AESGCM(_derive_key(key, salt)).decrypt(nonce, token, b"pzuvo")
+    except Exception as error:
+        raise RuntimeError("Ключ базы не подходит.") from error
+    path.write_bytes(raw)
+
+
+def seal_database() -> None:
+    """Записать базу шифрованным файлом и убрать открытый sqlite. Без DB_KEY не трогает файл."""
+    key = db_key()
+    path = sqlite_path()
+    if not key or not path.exists():
+        return
+    if _engine is not None:
+        _engine.dispose()
+    conn = sqlite3.connect(str(path))
+    try:
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    finally:
+        conn.close()
+    raw = path.read_bytes()
+    enc = encrypted_path()
+    salt = _read_salt(enc.read_bytes()) if enc.exists() else None
+    if salt is None:
+        salt = secrets.token_bytes(16)
+    nonce = secrets.token_bytes(12)
+    token = AESGCM(_derive_key(key, salt)).encrypt(nonce, raw, b"pzuvo")
+    tmp = enc.with_suffix(".tmp")
+    tmp.write_bytes(_ENC_MAGIC + salt + nonce + token)
+    tmp.replace(enc)
+    path.unlink()
+    for suffix in ("-wal", "-shm"):
+        extra = path.with_name(path.name + suffix)
+        if extra.exists():
+            extra.unlink()
+
+
 def setup_engine() -> None:
     global _engine, SessionLocal
     if _engine is not None:
         return
-    data_dir = Path(os.environ.get("DATA_DIR", DEFAULT_DATA))
-    data_dir.mkdir(parents=True, exist_ok=True)
-    url = "sqlite:///" + str(data_dir / "pzuvo.sqlite")
+    unseal_database()
+    url = "sqlite:///" + str(sqlite_path())
     _engine = create_engine(url, connect_args={"check_same_thread": False}, poolclass=NullPool)
 
     @event.listens_for(_engine, "connect")
@@ -186,15 +281,17 @@ def setup_engine() -> None:
 
 def open_session():
     setup_engine()
+    unseal_database()
     return SessionLocal()
 
 
 def reset_engine() -> None:
-    global _engine, SessionLocal
+    global _engine, SessionLocal, _derived_key
     if _engine is not None:
         _engine.dispose()
     _engine = None
     SessionLocal = None
+    _derived_key = None
 
 
 class AuditActor(Base):
@@ -219,10 +316,14 @@ class AuditLog(Base):
 
 
 AUDIT_COLUMNS = {
-    "settings": ("current_month", "horizon", "discount_rate", "org_name", "plan_template"),
+    "settings": (
+        "current_month", "horizon", "discount_rate", "org_name", "plan_template",
+        "energy_tariff", "energy_hours",
+    ),
     "equipment": (
         "name", "equipment_type", "manufacturer", "model_name", "serial_number",
-        "source_checksum", "inventory_number",
+        "source_checksum", "source_volume_mb", "source_owner", "source_created",
+        "source_modified", "source_accessed", "inventory_number",
         "cpu", "ram_gb", "storage", "power_w", "commissioned_month", "purchase_price",
         "residual_value", "disposal_cost", "status", "disposal_method", "notes",
         "forecast_method", "forecast_base", "forecast_growth", "forecast_window",
@@ -260,6 +361,13 @@ AUDIT_FIELDS = {
     "model_name": "Модель",
     "serial_number": "Заводской номер",
     "source_checksum": "Контрольная сумма",
+    "source_volume_mb": "Объём, МБ",
+    "source_owner": "Владелец",
+    "source_created": "Создано",
+    "source_modified": "Изменено",
+    "source_accessed": "Открывалось",
+    "energy_tariff": "Тариф, ₽/кВт⋅ч",
+    "energy_hours": "Часы работы в месяц",
     "inventory_number": "Инвентарный номер",
     "current_month": "Текущий месяц",
     "horizon": "Горизонт",
@@ -339,6 +447,8 @@ def install_audit_triggers() -> None:
 def init_db() -> None:
     setup_engine()
     Base.metadata.create_all(_engine)
+    ensure_equipment_columns()
+    ensure_settings_columns()
     db = SessionLocal()
     try:
         if db.scalar(select(Settings).limit(1)) is None:
@@ -349,22 +459,42 @@ def init_db() -> None:
             db.commit()
     finally:
         db.close()
-    ensure_equipment_columns()
     install_audit_triggers()
+    seal_database()
+
+
+def _ensure_columns(table: str, columns: dict[str, str]) -> None:
+    setup_engine()
+    with _engine.begin() as conn:
+        found = {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({table})")}
+        for name, ddl in columns.items():
+            if name not in found:
+                conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
 
 
 def ensure_equipment_columns() -> None:
-    setup_engine()
-    with _engine.begin() as conn:
-        found = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(equipment)")}
-        if "serial_number" not in found:
-            conn.exec_driver_sql(
-                "ALTER TABLE equipment ADD COLUMN serial_number VARCHAR(120) DEFAULT ''"
-            )
-        if "source_checksum" not in found:
-            conn.exec_driver_sql(
-                "ALTER TABLE equipment ADD COLUMN source_checksum VARCHAR(64) DEFAULT ''"
-            )
+    _ensure_columns(
+        "equipment",
+        {
+            "serial_number": "VARCHAR(120) DEFAULT ''",
+            "source_checksum": "VARCHAR(64) DEFAULT ''",
+            "source_volume_mb": "INTEGER",
+            "source_owner": "VARCHAR(200) DEFAULT ''",
+            "source_created": "VARCHAR(32) DEFAULT ''",
+            "source_modified": "VARCHAR(32) DEFAULT ''",
+            "source_accessed": "VARCHAR(32) DEFAULT ''",
+        },
+    )
+
+
+def ensure_settings_columns() -> None:
+    _ensure_columns(
+        "settings",
+        {
+            "energy_tariff": "NUMERIC(8, 2) DEFAULT 8.50",
+            "energy_hours": "INTEGER DEFAULT 176",
+        },
+    )
 
 
 def seed(db) -> None:
@@ -374,6 +504,8 @@ def seed(db) -> None:
             horizon=12,
             discount_rate=Decimal("0"),
             org_name="ИП Дмитрий Шевченко",
+            energy_tariff=Decimal("8.50"),
+            energy_hours=176,
         )
     )
 

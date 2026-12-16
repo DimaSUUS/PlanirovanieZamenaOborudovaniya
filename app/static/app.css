@@ -156,6 +156,9 @@ button:disabled { opacity: 0.4; cursor: default; }
 .toolbar label, .stack label, .form-grid label { display: grid; gap: 0.25rem; font-size: 0.92rem; }
 .role-line { display: flex; gap: 0.5rem; align-items: center; }
 .role-line select { min-width: 16rem; }
+.meter { height: 0.45rem; background: rgba(18, 8, 32, 0.55); border-radius: 99px; overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--gain); }
+.meter-block { padding: 0.8rem 1rem; margin: 0.6rem 0; }
 input, select, textarea {
   font: inherit;
   color: var(--ink);

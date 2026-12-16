@@ -6,3 +6,11 @@ services:
     environment:
       ADMIN_USER: admin
       ADMIN_PASSWORD: admin
+      MONGO_URL: mongodb://mongo:27017
+      DB_KEY: ${DB_KEY:-pzuvo-demo-db-key}
+    depends_on:
+      - mongo
+  mongo:
+    image: mongo:7
+    ports:
+      - "27017:27017"
