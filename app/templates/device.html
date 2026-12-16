@@ -10,6 +10,11 @@
     {% if device.status != "active" %}
     <p class="note">Снято с витрины: {{ disposal[device.disposal_method] }}.</p>
     {% endif %}
+    {% if duplicates %}
+    <p class="note">Это повтор уже записанной техники. Совпадает с
+      {% for other in duplicates %}<a href="/devices/{{ other.id }}">{{ other.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}.
+    </p>
+    {% endif %}
   </div>
   <dl class="figures tall">
     <div><dt>Без замены</dt><dd class="ink-keep">{{ analysis.keep_total|money }}</dd></div>

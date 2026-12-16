@@ -12,6 +12,7 @@
     <a class="brand" href="/">ИП Дмитрий Шевченко</a>
     <nav>
       <a href="/" class="{% if path == '/' %}here{% endif %}">Витрина</a>
+      <a href="/registry" class="{% if path == '/registry' %}here{% endif %}">Реестр</a>
       <a href="/plan" class="{% if path == '/plan' %}here{% endif %}">Снятие с эксплуатации</a>
       <div class="menu {% if path.startswith('/procurement') or path == '/models' or path == '/devices/new' %}here{% endif %}">
         <span class="menu-label" tabindex="0">Финансы</span>

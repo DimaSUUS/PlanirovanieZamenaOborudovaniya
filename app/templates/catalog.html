@@ -3,6 +3,11 @@
 <p class="eyebrow">С чем сравниваем технику в работе</p>
 <h1>Каталог замены</h1>
 <p class="lead">Замена считается только на ту же позицию, но новую. Коммутатор на 24 порта не сравнивается с коммутатором на 8, струйный принтер — с лазерным.</p>
+<p class="actions">
+  {% for item in sorts %}
+  <a href="{{ item.href }}" class="{% if item.here %}text-link{% endif %}">{{ item.label }}</a>
+  {% endfor %}
+</p>
 
 <section class="cards">
   {% for model in models %}

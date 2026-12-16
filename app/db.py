@@ -45,6 +45,8 @@ class Equipment(Base):
     equipment_type: Mapped[str] = mapped_column(String(32))
     manufacturer: Mapped[str] = mapped_column(String(120), default="")
     model_name: Mapped[str] = mapped_column(String(120), default="")
+    serial_number: Mapped[str] = mapped_column(String(120), default="")
+    source_checksum: Mapped[str] = mapped_column(String(64), default="")
     inventory_number: Mapped[str] = mapped_column(String(64), unique=True)
     cpu: Mapped[str] = mapped_column(String(120), default="")
     ram_gb: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -219,7 +221,8 @@ class AuditLog(Base):
 AUDIT_COLUMNS = {
     "settings": ("current_month", "horizon", "discount_rate", "org_name", "plan_template"),
     "equipment": (
-        "name", "equipment_type", "manufacturer", "model_name", "inventory_number",
+        "name", "equipment_type", "manufacturer", "model_name", "serial_number",
+        "source_checksum", "inventory_number",
         "cpu", "ram_gb", "storage", "power_w", "commissioned_month", "purchase_price",
         "residual_value", "disposal_cost", "status", "disposal_method", "notes",
         "forecast_method", "forecast_base", "forecast_growth", "forecast_window",
@@ -255,6 +258,8 @@ AUDIT_FIELDS = {
     "equipment_type": "Тип",
     "manufacturer": "Производитель",
     "model_name": "Модель",
+    "serial_number": "Заводской номер",
+    "source_checksum": "Контрольная сумма",
     "inventory_number": "Инвентарный номер",
     "current_month": "Текущий месяц",
     "horizon": "Горизонт",
@@ -344,7 +349,22 @@ def init_db() -> None:
             db.commit()
     finally:
         db.close()
+    ensure_equipment_columns()
     install_audit_triggers()
+
+
+def ensure_equipment_columns() -> None:
+    setup_engine()
+    with _engine.begin() as conn:
+        found = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(equipment)")}
+        if "serial_number" not in found:
+            conn.exec_driver_sql(
+                "ALTER TABLE equipment ADD COLUMN serial_number VARCHAR(120) DEFAULT ''"
+            )
+        if "source_checksum" not in found:
+            conn.exec_driver_sql(
+                "ALTER TABLE equipment ADD COLUMN source_checksum VARCHAR(64) DEFAULT ''"
+            )
 
 
 def seed(db) -> None:

@@ -17,6 +17,8 @@
   <label>Эксплуатировать до <input type="month" name="service_until" value="{{ device.service_until if device and device.service_until else '' }}"></label>
   <label>Производитель <input name="manufacturer" value="{{ device.manufacturer if device else '' }}"></label>
   <label>Модель <input name="model_name" value="{{ device.model_name if device else '' }}"></label>
+  <label>Заводской номер <input name="serial_number" value="{{ device.serial_number if device else '' }}"></label>
+  <label>Контрольная сумма <input name="source_checksum" value="{{ device.source_checksum if device else '' }}"></label>
   <label>Процессор <input name="cpu" value="{{ device.cpu if device else '' }}"></label>
   <label>Память, ГБ <input name="ram_gb" value="{{ device.ram_gb if device and device.ram_gb else '' }}"></label>
   <label>Накопители <input name="storage" value="{{ device.storage if device else '' }}"></label>

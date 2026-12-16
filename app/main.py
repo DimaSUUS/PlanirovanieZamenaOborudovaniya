@@ -6,6 +6,7 @@ import csv
 import io
 import json
 import os
+from urllib.parse import urlencode
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -1356,7 +1357,7 @@ async def create_device(request: Request, db: Session = Depends(get_db)):
         return RedirectResponse("/devices/new", status_code=303)
     db.add(device)
     db.commit()
-    flash(request, f"«{device.name}» добавлено. На витрине оно появится с месяца ввода.")
+    flash(request, f"«{device.name}» добавлено. На витрине оно появится с месяца ввода.{_duplicate_note(db, device)}")
     return RedirectResponse(f"/devices/{device.id}", status_code=303)
 
 
@@ -1409,6 +1410,7 @@ def device_page(equipment_id: int, request: Request, db: Session = Depends(get_d
         recent_groups=recent_groups,
         older_groups=older_groups,
         saved=saved,
+        duplicates=_duplicate_devices(db, device),
         settings=settings,
         current_month=settings.current_month,
     )
@@ -1427,7 +1429,7 @@ async def update_device(equipment_id: int, request: Request, db: Session = Depen
         for key, value in _equipment_fields(form, db, current=device).items():
             setattr(device, key, value)
         db.commit()
-        flash(request, "Карточка устройства сохранена.")
+        flash(request, "Карточка устройства сохранена." + _duplicate_note(db, device))
     except ValueError as error:
         flash(request, str(error))
     return RedirectResponse(f"/devices/{equipment_id}", status_code=303)
@@ -1467,6 +1469,8 @@ def _equipment_fields(form, db: Session, current: Equipment | None = None) -> di
         "equipment_type": equipment_type,
         "manufacturer": str(form.get("manufacturer") or "").strip(),
         "model_name": str(form.get("model_name") or "").strip(),
+        "serial_number": str(form.get("serial_number") or "").strip(),
+        "source_checksum": str(form.get("source_checksum") or "").strip().lower(),
         "cpu": str(form.get("cpu") or "").strip(),
         "ram_gb": ram,
         "storage": str(form.get("storage") or "").strip(),
@@ -1965,6 +1969,125 @@ def commission_cart(request: Request, db: Session = Depends(get_db)):
     return RedirectResponse("/", status_code=303)
 
 
+REGISTRY_SORTS = {
+    "name": Equipment.name,
+    "commissioned": Equipment.commissioned_month,
+    "price": Equipment.purchase_price,
+    "monthly": Equipment.forecast_base,
+}
+
+
+def _same_identity(left: Equipment, right: Equipment) -> bool:
+    for field in ("serial_number", "source_checksum"):
+        one = (getattr(left, field) or "").strip().casefold()
+        other = (getattr(right, field) or "").strip().casefold()
+        if one and one == other:
+            return True
+    return False
+
+
+def _duplicate_devices(db: Session, device: Equipment) -> list[Equipment]:
+    return [
+        item
+        for item in db.scalars(select(Equipment).order_by(Equipment.id))
+        if item.id != device.id and _same_identity(device, item)
+    ]
+
+
+def _duplicate_note(db: Session, device: Equipment) -> str:
+    others = _duplicate_devices(db, device)
+    if not others:
+        return ""
+    listed = ", ".join(f"«{item.name}» ({item.inventory_number})" for item in others)
+    return f" Такой заводской номер или контрольная сумма уже есть у {listed}."
+
+
+def duplicate_groups(devices: list[Equipment]) -> list[dict]:
+    found = []
+    for field, label in (("serial_number", "заводской номер"), ("source_checksum", "контрольная сумма")):
+        buckets: dict[str, list[Equipment]] = {}
+        for device in devices:
+            raw = (getattr(device, field) or "").strip()
+            if raw:
+                buckets.setdefault(raw.casefold(), []).append(device)
+        for items in buckets.values():
+            if len(items) > 1:
+                ordered = sorted(items, key=lambda device: device.id)
+                found.append(
+                    {
+                        "label": label,
+                        "value": (getattr(ordered[0], field) or "").strip(),
+                        "devices": ordered,
+                    }
+                )
+    return found
+
+
+def _registry_hit(device: Equipment, needle: str) -> bool:
+    type_label = TYPES.get(device.equipment_type, "")
+    haystack = " ".join(
+        part
+        for part in (
+            device.name,
+            device.inventory_number,
+            device.equipment_type,
+            type_label,
+            device.manufacturer or "",
+            device.model_name or "",
+        )
+        if part
+    )
+    return needle in haystack.casefold()
+
+
+@app.get("/registry")
+def registry_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    q: str = "",
+    sort: str = "name",
+    direction: str = "asc",
+):
+    settings = settings_row(db)
+    if sort not in REGISTRY_SORTS:
+        sort = "name"
+    direction = "desc" if direction == "desc" else "asc"
+    column = REGISTRY_SORTS[sort]
+    order = column.desc() if direction == "desc" else column.asc()
+    devices = list(db.scalars(select(Equipment).order_by(order, Equipment.id)))
+    groups = duplicate_groups(devices)
+    needle = q.strip().casefold()
+    if needle:
+        devices = [device for device in devices if _registry_hit(device, needle)]
+    headers = []
+    for code, label in (
+        ("name", "Название"),
+        ("commissioned", "Ввод"),
+        ("price", "Цена"),
+        ("monthly", "В месяц"),
+    ):
+        nxt = "desc" if sort == code and direction == "asc" else "asc"
+        headers.append(
+            {
+                "label": label,
+                "href": "/registry?" + urlencode({"q": q, "sort": code, "direction": nxt}),
+                "here": sort == code,
+            }
+        )
+    return render(
+        request,
+        "registry.html",
+        title="Реестр",
+        clock=month_label(settings.current_month),
+        devices=devices,
+        duplicates=groups,
+        headers=headers,
+        q=q,
+        sort=sort,
+        direction=direction,
+    )
+
+
 @app.get("/journal")
 def journal_page(request: Request, db: Session = Depends(get_db)):
     settings = settings_row(db)
@@ -2029,16 +2152,42 @@ def help_page(request: Request, db: Session = Depends(get_db)):
 
 
 @app.get("/models")
-def catalog(request: Request, db: Session = Depends(get_db), edit: int | None = None):
+def catalog(
+    request: Request,
+    db: Session = Depends(get_db),
+    edit: int | None = None,
+    sort: str = "name",
+    direction: str = "asc",
+):
     settings = settings_row(db)
     editing = db.get(ReplacementModel, edit) if edit else None
+    if sort not in {"name", "price"}:
+        sort = "name"
+    direction = "desc" if direction == "desc" else "asc"
+    column = ReplacementModel.price if sort == "price" else ReplacementModel.name
+    order = column.desc() if direction == "desc" else column.asc()
+    models = list(
+        db.scalars(
+            select(ReplacementModel)
+            .where(ReplacementModel.listed.is_(True))
+            .order_by(order, ReplacementModel.id)
+        )
+    )
+    sorts = []
+    for code, label in (("name", "По названию"), ("price", "По цене")):
+        nxt = "desc" if sort == code and direction == "asc" else "asc"
+        query = {"sort": code, "direction": nxt}
+        if edit:
+            query["edit"] = edit
+        sorts.append({"label": label, "href": "/models?" + urlencode(query), "here": sort == code})
     return render(
         request,
         "catalog.html",
         title="Каталог замены",
         clock=month_label(settings.current_month),
-        models=load_models(db),
+        models=models,
         editing=editing,
+        sorts=sorts,
     )
 
 

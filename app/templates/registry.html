@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block body %}
+<p class="eyebrow">Вся техника в базе</p>
+<h1>Реестр</h1>
+<p class="lead">Поиск по названию, инвентарному номеру, типу и модели. Заголовок столбца меняет порядок.</p>
+{% if duplicates %}
+<h2>Одна и та же техника</h2>
+<ul class="stay-list">
+  {% for group in duplicates %}
+  <li>
+    <span>Совпадает {{ group.label }} {{ group.value }}:</span>
+    {% for device in group.devices %}
+    <a href="/devices/{{ device.id }}">{{ device.name }}</a>{% if not loop.last %}, {% endif %}
+    {% endfor %}
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+<form method="get" action="/registry" class="row">
+  <label>Найти <input name="q" value="{{ q }}"></label>
+  <input type="hidden" name="sort" value="{{ sort }}">
+  <input type="hidden" name="direction" value="{{ direction }}">
+  <button type="submit">Найти</button>
+</form>
+{% if devices %}
+<table>
+  <thead>
+    <tr>
+      <th><a href="{{ headers[0].href }}">{{ headers[0].label }}{% if headers[0].here %} {% if direction == 'desc' %}↓{% else %}↑{% endif %}{% endif %}</a></th>
+      <th>Инвентарный номер</th>
+      {% for header in headers[1:] %}
+      <th><a href="{{ header.href }}">{{ header.label }}{% if header.here %} {% if direction == 'desc' %}↓{% else %}↑{% endif %}{% endif %}</a></th>
+      {% endfor %}
+      <th>Тип</th>
+      <th>Модель</th>
+      <th>Состояние</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for device in devices %}
+    <tr>
+      <td><a href="/devices/{{ device.id }}">{{ device.name }}</a></td>
+      <td>{{ device.inventory_number }}</td>
+      <td>{{ device.commissioned_month|month }}</td>
+      <td class="num">{{ device.purchase_price|money }}</td>
+      <td class="num">{{ device.forecast_base|money }}</td>
+      <td>{{ types[device.equipment_type] }}</td>
+      <td>{{ device.manufacturer }} {{ device.model_name }}</td>
+      <td>{% if device.status == 'active' %}в работе{% else %}снято{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+<p class="hint">Найдено {{ devices|length }}.</p>
+{% else %}
+<p class="empty">Ничего не найдено.</p>
+{% endif %}
+{% endblock %}

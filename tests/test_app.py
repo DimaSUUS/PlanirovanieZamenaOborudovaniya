@@ -263,6 +263,78 @@ def test_replacement_month_stays_put_when_the_clock_moves(tmp_path, monkeypatch)
         assert "Снять в июне 2024" not in may.text
 
 
+def _device_form(name: str, inventory: str, price: str) -> dict:
+    return {
+        "name": name,
+        "inventory_number": inventory,
+        "equipment_type": "server",
+        "manufacturer": "Dell",
+        "model_name": "PowerEdge T150",
+        "commissioned_month": "2026-05",
+        "forecast_method": "manual",
+        "forecast_base": "1000",
+        "forecast_growth": "0",
+        "purchase_price": price,
+    }
+
+
+def test_registry_searches_and_sorts(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ADMIN_USER", "admin")
+    monkeypatch.setenv("ADMIN_PASSWORD", "admin")
+    reset_engine()
+    with TestClient(app) as client:
+        client.post("/login", data={"username": "admin", "password": "admin"})
+        client.post("/devices", data=_device_form("Альфа", "SRV-A", "10000"))
+        client.post("/devices", data=_device_form("Якорь", "SRV-Z", "900000"))
+
+        found = client.get("/registry", params={"q": "SRV-A"})
+        assert "Альфа" in found.text
+        assert "Якорь" not in found.text
+
+        by_type = client.get("/registry", params={"q": "сервер"})
+        assert "Альфа" in by_type.text and "Якорь" in by_type.text
+
+        priced = client.get("/registry", params={"sort": "price", "direction": "desc"})
+        assert priced.text.index("Якорь") < priced.text.index("Альфа")
+
+        catalog = client.get("/models", params={"sort": "price"})
+        assert catalog.text.index("Коммутатор на 8 портов") < catalog.text.index("Башенный сервер")
+
+
+def test_same_serial_is_listed_as_one_piece(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ADMIN_USER", "admin")
+    monkeypatch.setenv("ADMIN_PASSWORD", "admin")
+    reset_engine()
+    with TestClient(app) as client:
+        client.post("/login", data={"username": "admin", "password": "admin"})
+        first = _device_form("Первый", "SRV-1", "10000")
+        first["serial_number"] = "SN-77"
+        second = _device_form("Второй", "SRV-2", "10000")
+        second["serial_number"] = "sn-77"
+        third = _device_form("Третий", "SRV-3", "10000")
+        third["serial_number"] = "SN-88"
+        client.post("/devices", data=first)
+        client.post("/devices", data=second)
+        client.post("/devices", data=third)
+
+        page = client.get("/registry")
+        assert "Одна и та же техника" in page.text
+        assert "заводской номер" in page.text
+        assert "SN-77" in page.text
+
+        card = client.get("/devices/1")
+        assert "повтор уже записанной техники" in card.text
+        assert "Второй" in card.text
+        lone = client.get("/devices/3")
+        assert "повтор уже записанной техники" not in lone.text
+
+        clash = _device_form("Четвёртый", "SRV-1", "10000")
+        refused = client.post("/devices", data=clash, follow_redirects=True)
+        assert "Такой инвентарный номер уже есть" in refused.text
+
+
 def test_author_page_lists_the_required_fields(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("ADMIN_USER", "admin")
