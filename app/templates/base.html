@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ title }} · ИП Дмитрий Шевченко</title>
-  <link rel="stylesheet" href="/static/app.css?v=16">
+  <link rel="stylesheet" href="/static/app.css?v=17">
 </head>
 <body>
   {% if user %}
@@ -22,10 +22,11 @@
           {% if can.equipment %}<a href="/devices/new" class="{% if path == '/devices/new' %}here{% endif %}">Новое устройство</a>{% endif %}
         </div>
       </div>
-      <div class="menu {% if path == '/staff' or path == '/help' or path == '/journal' or path == '/author' %}here{% endif %}">
+      <div class="menu {% if path == '/staff' or path == '/roles' or path == '/help' or path == '/journal' or path == '/author' %}here{% endif %}">
         <span class="menu-label" tabindex="0">Информация</span>
         <div class="menu-list">
           <a href="/staff" class="{% if path == '/staff' %}here{% endif %}">Сотрудники</a>
+          {% if can.roles %}<a href="/roles" class="{% if path == '/roles' %}here{% endif %}">Роли</a>{% endif %}
           <a href="/journal" class="{% if path == '/journal' %}here{% endif %}">Журнал</a>
           <a href="/author" class="{% if path == '/author' %}here{% endif %}">Об авторе</a>
           <a href="/help" class="{% if path == '/help' %}here{% endif %}">Как читать</a>

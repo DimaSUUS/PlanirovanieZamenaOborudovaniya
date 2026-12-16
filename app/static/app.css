@@ -154,6 +154,8 @@ button:disabled { opacity: 0.4; cursor: default; }
 }
 .grain a.here { background: var(--btn); color: var(--btn-ink); border-color: #f0c48a; }
 .toolbar label, .stack label, .form-grid label { display: grid; gap: 0.25rem; font-size: 0.92rem; }
+.role-line { display: flex; gap: 0.5rem; align-items: center; }
+.role-line select { min-width: 16rem; }
 input, select, textarea {
   font: inherit;
   color: var(--ink);

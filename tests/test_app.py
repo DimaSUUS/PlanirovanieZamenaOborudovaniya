@@ -399,6 +399,57 @@ def test_journal_records_who_changed_the_name(tmp_path, monkeypatch):
         assert "изменение" in page.text
 
 
+def test_admin_changes_a_role_and_keeps_the_last_admin(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ADMIN_USER", "admin")
+    monkeypatch.setenv("ADMIN_PASSWORD", "admin")
+    reset_engine()
+
+    with TestClient(app) as client:
+        client.post("/login", data={"username": "director", "password": "director"})
+        denied = client.get("/roles", follow_redirects=True)
+        assert "нет в вашей роли" in denied.text
+        assert 'href="/roles"' not in denied.text
+        denied = client.post("/roles/2", data={"role": "engineer"}, follow_redirects=True)
+        assert "нет в вашей роли" in denied.text
+
+        client.post("/login", data={"username": "admin", "password": "admin"})
+        page = client.get("/roles")
+        assert "Анна Орлова" in page.text
+        assert "Павел Морозов" in page.text
+        assert 'href="/roles"' in page.text
+
+        changed = client.post("/roles/2", data={"role": "economist"}, follow_redirects=True)
+        assert "«Анна Орлова» теперь экономист." in changed.text
+        session = open_session()
+        director = session.query(User).filter(User.username == "director").one()
+        stored = director.password_hash
+        assert director.role == "economist"
+        session.close()
+        assert verify_password("director", stored) == (True, False)
+
+        journal = client.get("/journal")
+        assert "Роль" in journal.text
+        assert "director" in journal.text
+        assert "economist" in journal.text
+
+        kept = client.post("/roles/1", data={"role": "director"}, follow_redirects=True)
+        assert "других администраторов нет" in kept.text
+        session = open_session()
+        admin = session.query(User).filter(User.username == "admin").one()
+        assert admin.role == "admin"
+        assert verify_password("admin", admin.password_hash)[0]
+        session.close()
+
+        client.post("/roles/3", data={"role": "admin"})
+        left = client.post("/roles/1", data={"role": "director"}, follow_redirects=True)
+        assert "Дмитрий Шевченко · Руководитель" in left.text
+        assert 'href="/roles"' not in left.text
+        assert "«Дмитрий Шевченко» теперь руководитель." in left.text
+        denied = client.post("/clock", data={"month": "2026-06", "next": "/"}, follow_redirects=True)
+        assert "нет в вашей роли" in denied.text
+
+
 def test_password_is_salted_and_old_hash_upgrades(tmp_path, monkeypatch):
     first = hash_password("admin")
     second = hash_password("admin")

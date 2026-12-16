@@ -87,7 +87,7 @@ ROLES = {
     "economist": "Экономист",
 }
 PERMISSIONS = {
-    "admin": {"clock", "settings", "equipment", "expense", "archive", "catalog", "save", "procure"},
+    "admin": {"clock", "settings", "equipment", "expense", "archive", "catalog", "save", "procure", "roles"},
     "director": {"settings", "save", "procure"},
     "engineer": {"equipment", "expense", "archive"},
     "economist": {"settings", "catalog", "save", "procure"},
@@ -216,6 +216,17 @@ async def require_login(request: Request, call_next):
     if not request.session.get("role"):
         request.session.clear()
         return RedirectResponse("/login", status_code=303)
+    username = request.session.get("user")
+    db = open_session()
+    try:
+        account = db.scalar(select(User).where(User.username == username))
+    finally:
+        db.close()
+    if account is None:
+        request.session.clear()
+        return RedirectResponse("/login", status_code=303)
+    request.session["role"] = account.role
+    request.session["full_name"] = account.full_name
     return await call_next(request)
 
 
@@ -364,7 +375,7 @@ def render(request: Request, name: str, **context):
     context["full_name"] = request.session.get("full_name") or ""
     context["can"] = {
         name: can(role, name)
-        for name in ("clock", "settings", "equipment", "expense", "archive", "catalog", "save", "procure")
+        for name in ("clock", "settings", "equipment", "expense", "archive", "catalog", "save", "procure", "roles")
     }
     context["flashes"] = flashes
     context["user"] = request.session.get("user")
@@ -2101,6 +2112,51 @@ def journal_page(request: Request, db: Session = Depends(get_db)):
         tables=AUDIT_TABLES,
         fields=AUDIT_FIELDS,
     )
+
+
+@app.get("/roles")
+def roles_page(request: Request, db: Session = Depends(get_db)):
+    blocked = deny(request, "roles")
+    if blocked:
+        return blocked
+    settings = settings_row(db)
+    people = list(db.scalars(select(User).order_by(User.id)))
+    return render(
+        request,
+        "roles.html",
+        title="Роли",
+        clock=month_label(settings.current_month),
+        people=people,
+        roles=ROLES,
+    )
+
+
+@app.post("/roles/{user_id}")
+async def change_role(user_id: int, request: Request, db: Session = Depends(get_db)):
+    blocked = deny(request, "roles")
+    if blocked:
+        return blocked
+    form = await request.form()
+    person = db.get(User, user_id)
+    role = str(form.get("role") or "")
+    if person is None:
+        flash(request, "Такого сотрудника нет.")
+        return RedirectResponse("/roles", status_code=303)
+    if role not in ROLES:
+        flash(request, "Такой роли нет.")
+        return RedirectResponse("/roles", status_code=303)
+    if person.role == "admin" and role != "admin":
+        admins = list(db.scalars(select(User.id).where(User.role == "admin")))
+        if len(admins) <= 1:
+            flash(request, "Нельзя снять роль администратора: других администраторов нет.")
+            return RedirectResponse("/roles", status_code=303)
+    if person.role != role:
+        person.role = role
+        db.commit()
+        flash(request, f"«{person.full_name}» теперь {ROLES[role].lower()}.")
+    if person.username == request.session.get("user") and role != "admin":
+        return RedirectResponse("/", status_code=303)
+    return RedirectResponse("/roles", status_code=303)
 
 
 @app.get("/staff")

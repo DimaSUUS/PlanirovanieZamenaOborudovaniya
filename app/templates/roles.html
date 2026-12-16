@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block body %}
+<p class="eyebrow">Кто что может</p>
+<h1>Роли</h1>
+<p class="lead">Смена роли не меняет пароль. Снять последнего администратора нельзя: иначе назначать роли будет некому.</p>
+<table>
+  <thead><tr><th>Сотрудник</th><th>Вход</th><th>Роль</th></tr></thead>
+  <tbody>
+    {% for person in people %}
+    <tr>
+      <td>{{ person.full_name }}</td>
+      <td>{{ person.username }}</td>
+      <td>
+        <form method="post" action="/roles/{{ person.id }}" class="role-line">
+          <select name="role">
+            {% for code, label in roles.items() %}
+            <option value="{{ code }}" {% if person.role == code %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+          <button type="submit">Сохранить</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}
