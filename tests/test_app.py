@@ -263,6 +263,25 @@ def test_replacement_month_stays_put_when_the_clock_moves(tmp_path, monkeypatch)
         assert "Снять в июне 2024" not in may.text
 
 
+def test_author_page_lists_the_required_fields(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ADMIN_USER", "admin")
+    monkeypatch.setenv("ADMIN_PASSWORD", "admin")
+    reset_engine()
+    with TestClient(app) as client:
+        client.post("/login", data={"username": "admin", "password": "admin"})
+        page = client.get("/author")
+        assert page.status_code == 200
+        assert "Шевченко Дмитрий Александрович" in page.text
+        assert "ИД24-1у" in page.text
+        assert "Финансовый университет" in page.text
+        assert "magicget33@gmail.com" in page.text
+        assert "+79021579683" in page.text
+        assert "12 ноября 2026" in page.text
+        assert "15 декабря 2026" in page.text
+        assert "ссылка будет добавлена" in page.text
+
+
 def test_journal_records_who_changed_the_name(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("ADMIN_USER", "admin")

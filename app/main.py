@@ -1994,6 +1994,29 @@ def staff_page(request: Request, db: Session = Depends(get_db)):
     )
 
 
+@app.get("/author")
+def author_page(request: Request, db: Session = Depends(get_db)):
+    settings = settings_row(db)
+    return render(
+        request,
+        "author.html",
+        title="Об авторе",
+        clock=month_label(settings.current_month),
+        author={
+            "name": "Шевченко Дмитрий Александрович",
+            "group": "ИД24-1у",
+            "university": "Финансовый университет",
+            "faculty": "Факультет информационных технологий и анализа больших данных",
+            "email": "magicget33@gmail.com",
+            "phone": "+79021579683",
+            "experience": "—",
+            "started": "12 ноября 2026",
+            "finished": "15 декабря 2026",
+            "repository": "",
+        },
+    )
+
+
 @app.get("/help")
 def help_page(request: Request, db: Session = Depends(get_db)):
     settings = settings_row(db)

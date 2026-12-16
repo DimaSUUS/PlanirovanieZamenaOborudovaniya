@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block body %}
+<p class="eyebrow">Курсовая работа</p>
+<h1>Об авторе</h1>
+<dl class="spec">
+  <div><dt>ФИО</dt><dd>{{ author.name }}</dd></div>
+  <div><dt>Группа</dt><dd>{{ author.group }}</dd></div>
+  <div><dt>Учебное заведение</dt><dd>{{ author.university }}</dd></div>
+  <div><dt>Факультет</dt><dd>{{ author.faculty }}</dd></div>
+  <div><dt>Почта</dt><dd><a href="mailto:{{ author.email }}">{{ author.email }}</a></dd></div>
+  <div><dt>Телефон</dt><dd>{{ author.phone }}</dd></div>
+  <div><dt>Опыт работы с технологиями проекта</dt><dd>{{ author.experience }}</dd></div>
+  <div><dt>Начало работы</dt><dd>{{ author.started }}</dd></div>
+  <div><dt>Окончание работы</dt><dd>{{ author.finished }}</dd></div>
+  <div><dt>Репозиторий</dt><dd>{% if author.repository %}<a href="{{ author.repository }}">{{ author.repository }}</a>{% else %}ссылка будет добавлена{% endif %}</dd></div>
+</dl>
+{% endblock %}
