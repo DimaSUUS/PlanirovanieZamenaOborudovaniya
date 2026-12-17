@@ -183,6 +183,35 @@ def db_key() -> str:
     return os.environ.get("DB_KEY", "").strip()
 
 
+def seal_bytes(raw: bytes) -> bytes:
+    """Запечатать байты тем же ключом, что и файл базы. Без ключа байты не меняются."""
+    key = db_key()
+    if not key:
+        return raw
+    salt = secrets.token_bytes(16)
+    nonce = secrets.token_bytes(12)
+    token = AESGCM(_derive_key(key, salt)).encrypt(nonce, raw, b"pzuvo-backup")
+    return _ENC_MAGIC + salt + nonce + token
+
+
+def open_bytes(blob: bytes) -> bytes:
+    """Открыть запечатанные байты. Обычный файл без метки возвращается как есть."""
+    if not blob.startswith(_ENC_MAGIC):
+        return blob
+    key = db_key()
+    if not key:
+        raise RuntimeError("Копия зашифрована. Нужна переменная DB_KEY.")
+    salt = _read_salt(blob)
+    if salt is None or len(blob) < len(_ENC_MAGIC) + 16 + 12 + 16:
+        raise RuntimeError("Файл копии повреждён.")
+    nonce = blob[len(_ENC_MAGIC) + 16 : len(_ENC_MAGIC) + 28]
+    token = blob[len(_ENC_MAGIC) + 28 :]
+    try:
+        return AESGCM(_derive_key(key, salt)).decrypt(nonce, token, b"pzuvo-backup")
+    except Exception as error:
+        raise RuntimeError("Ключ базы не подходит к копии.") from error
+
+
 def sqlite_path() -> Path:
     data_dir = Path(os.environ.get("DATA_DIR", DEFAULT_DATA))
     data_dir.mkdir(parents=True, exist_ok=True)

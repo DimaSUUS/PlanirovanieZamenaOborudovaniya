@@ -1,10 +1,11 @@
 import hashlib
+import re
 from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.db import Equipment, User, encrypted_path, open_session, reset_engine, sqlite_path
+from app.db import AuditLog, Equipment, User, encrypted_path, open_session, reset_engine, sqlite_path
 from app.db import hash_password, verify_password
 from app.ecology import ecology_report
 from app.main import app
@@ -355,7 +356,7 @@ def test_author_page_lists_the_required_fields(tmp_path, monkeypatch):
         assert "+79021579683" in page.text
         assert "12 ноября 2026" in page.text
         assert "15 декабря 2026" in page.text
-        assert "ссылка будет добавлена" in page.text
+        assert "https://github.com/DimaSUUS/PlanirovanieZamenaOborudovaniya" in page.text
 
 
 def test_journal_records_who_changed_the_name(tmp_path, monkeypatch):
@@ -580,6 +581,121 @@ def test_database_file_is_sealed_and_rejects_the_wrong_key(tmp_path, monkeypatch
     with pytest.raises(Exception, match="не подходит"):
         with TestClient(app):
             pass
+
+
+def test_backup_restores_a_full_copy_and_rejects_a_bad_checksum(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ADMIN_USER", "admin")
+    monkeypatch.setenv("ADMIN_PASSWORD", "admin")
+    monkeypatch.delenv("DB_KEY", raising=False)
+    held = {}
+    monkeypatch.setattr("app.backup.read_inventory", lambda: [{"name": "Сканер из источника", "inventory_number": "SRC-1"}])
+    monkeypatch.setattr("app.backup.replace_inventory", lambda rows: held.update(rows=rows))
+    reset_engine()
+
+    with TestClient(app) as client:
+        client.post("/login", data={"username": "director", "password": "director"})
+        denied = client.get("/backup", follow_redirects=True)
+        assert "нет в вашей роли" in denied.text
+        assert 'href="/backup"' not in denied.text
+
+        client.post("/login", data={"username": "admin", "password": "admin"})
+        client.post("/devices", data=_device_form("Альфа", "SRV-A", "10000"))
+        made = client.post("/backup/full", follow_redirects=True)
+        assert "Полная копия записана" in made.text
+        backup_id = re.search(r'action="/backup/(full-[^"]+)/restore"', made.text).group(1)
+
+        renamed = _device_form("Бета", "SRV-A", "10000")
+        client.post("/devices/1", data=renamed)
+        assert "Бета" in client.get("/").text
+
+        bare = client.post(f"/backup/{backup_id}/restore", follow_redirects=True)
+        assert "Отметьте подтверждение" in bare.text
+        assert "Бета" in client.get("/").text
+
+        restored = client.post(
+            f"/backup/{backup_id}/restore",
+            data={"confirm": "yes"},
+            follow_redirects=True,
+        )
+        assert "восстановлена" in restored.text
+        assert held["rows"][0]["inventory_number"] == "SRC-1"
+        assert "Альфа" in client.get("/").text
+        assert "Бета" not in client.get("/").text
+
+        payload = tmp_path / "backups" / backup_id / "payload.bin"
+        payload.write_bytes(payload.read_bytes() + b"x")
+        refused = client.post(
+            f"/backup/{backup_id}/restore",
+            data={"confirm": "yes"},
+            follow_redirects=True,
+        )
+        assert "не сходится" in refused.text
+        assert "Альфа" in client.get("/").text
+
+
+def test_incremental_backup_returns_journal_rows(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ADMIN_USER", "admin")
+    monkeypatch.setenv("ADMIN_PASSWORD", "admin")
+    monkeypatch.delenv("DB_KEY", raising=False)
+    monkeypatch.setattr("app.backup.read_inventory", lambda: [])
+    monkeypatch.setattr("app.backup.replace_inventory", lambda rows: None)
+    reset_engine()
+
+    with TestClient(app) as client:
+        client.post("/login", data={"username": "admin", "password": "admin"})
+        early = client.post("/backup/incremental", follow_redirects=True)
+        assert "Сначала сделайте полную копию" in early.text
+
+        client.post("/devices", data=_device_form("Альфа", "SRV-A", "10000"))
+        client.post("/backup/full")
+        client.post("/devices/1", data=_device_form("Бета", "SRV-A", "10000"))
+        added = client.post("/backup/incremental", follow_redirects=True)
+        assert "Добавка записана" in added.text
+        backup_id = re.search(r'action="/backup/(inc-[^"]+)/restore"', added.text).group(1)
+
+        session = open_session()
+        session.query(AuditLog).delete()
+        session.commit()
+        session.close()
+        assert "Бета" not in client.get("/journal").text
+
+        restored = client.post(
+            f"/backup/{backup_id}/restore",
+            data={"confirm": "yes"},
+            follow_redirects=True,
+        )
+        assert "Журнал из добавки восстановлен" in restored.text
+        assert "Бета" in client.get("/journal").text
+        assert "Альфа" in client.get("/").text or "Бета" in client.get("/").text
+
+
+def test_backup_file_is_encrypted_with_the_database_key(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ADMIN_USER", "admin")
+    monkeypatch.setenv("ADMIN_PASSWORD", "admin")
+    monkeypatch.setenv("DB_KEY", "backup-key")
+    monkeypatch.setattr("app.backup.read_inventory", lambda: [])
+    monkeypatch.setattr("app.backup.replace_inventory", lambda rows: None)
+    reset_engine()
+
+    with TestClient(app) as client:
+        client.post("/login", data={"username": "admin", "password": "admin"})
+        client.post("/devices", data=_device_form("Альфа", "SRV-A", "10000"))
+        page = client.post("/backup/full", follow_redirects=True)
+        backup_id = re.search(r'action="/backup/(full-[^"]+)/restore"', page.text).group(1)
+        blob = (tmp_path / "backups" / backup_id / "payload.bin").read_bytes()
+        assert blob.startswith(b"PZENC1")
+        assert not blob.startswith(b"SQLite format 3")
+        client.post("/devices/1", data=_device_form("Бета", "SRV-A", "10000"))
+        restored = client.post(
+            f"/backup/{backup_id}/restore",
+            data={"confirm": "yes"},
+            follow_redirects=True,
+        )
+        assert "восстановлена" in restored.text
+        assert "Альфа" in client.get("/").text
 
 
 def _device_id(client: TestClient, inventory: str) -> int:

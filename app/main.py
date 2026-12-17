@@ -50,6 +50,7 @@ from app.db import (
     seal_database,
     unseal_database,
 )
+from app.backup import BackupError, create_full, create_incremental, list_backups, restore
 from app.ecology import ecology_report
 from app.source import SourceError, import_rows, load_source_rows
 
@@ -92,7 +93,7 @@ ROLES = {
     "economist": "Экономист",
 }
 PERMISSIONS = {
-    "admin": {"clock", "settings", "equipment", "expense", "archive", "catalog", "save", "procure", "roles"},
+    "admin": {"clock", "settings", "equipment", "expense", "archive", "catalog", "save", "procure", "roles", "backup"},
     "director": {"settings", "save", "procure"},
     "engineer": {"equipment", "expense", "archive"},
     "economist": {"settings", "catalog", "save", "procure"},
@@ -390,7 +391,7 @@ def render(request: Request, name: str, **context):
     context["full_name"] = request.session.get("full_name") or ""
     context["can"] = {
         name: can(role, name)
-        for name in ("clock", "settings", "equipment", "expense", "archive", "catalog", "save", "procure", "roles")
+        for name in ("clock", "settings", "equipment", "expense", "archive", "catalog", "save", "procure", "roles", "backup")
     }
     context["flashes"] = flashes
     context["user"] = request.session.get("user")
@@ -2178,6 +2179,70 @@ def registry_page(
     )
 
 
+@app.get("/backup")
+def backup_page(request: Request, db: Session = Depends(get_db)):
+    blocked = deny(request, "backup")
+    if blocked:
+        return blocked
+    settings = settings_row(db)
+    copies = []
+    for item in list_backups():
+        title = "Полная копия" if item.get("kind") == "full" else "Добавка журнала"
+        if item.get("kind") != "full":
+            title += f", строк {item.get('rows') or 0}"
+        copies.append({**item, "title": title})
+    return render(
+        request,
+        "backup.html",
+        title="Копии",
+        clock=month_label(settings.current_month),
+        copies=copies,
+    )
+
+
+@app.post("/backup/full")
+def backup_full(request: Request, db: Session = Depends(get_db)):
+    blocked = deny(request, "backup")
+    if blocked:
+        return blocked
+    info = create_full(db)
+    note = f" {info['note']}" if info.get("note") else ""
+    flash(request, f"Полная копия записана. Сумма {info['checksum'][:12]}.{note}")
+    return RedirectResponse("/backup", status_code=303)
+
+
+@app.post("/backup/incremental")
+def backup_incremental(request: Request, db: Session = Depends(get_db)):
+    blocked = deny(request, "backup")
+    if blocked:
+        return blocked
+    try:
+        info = create_incremental(db)
+    except BackupError as error:
+        flash(request, str(error))
+        return RedirectResponse("/backup", status_code=303)
+    flash(request, f"Добавка записана, строк журнала: {info['rows']}. Сумма {info['checksum'][:12]}.")
+    return RedirectResponse("/backup", status_code=303)
+
+
+@app.post("/backup/{backup_id}/restore")
+async def backup_restore(backup_id: str, request: Request, db: Session = Depends(get_db)):
+    blocked = deny(request, "backup")
+    if blocked:
+        return blocked
+    form = await request.form()
+    if form.get("confirm") != "yes":
+        flash(request, "Отметьте подтверждение, иначе копия не загружается.")
+        return RedirectResponse("/backup", status_code=303)
+    try:
+        message = restore(db, backup_id)
+    except BackupError as error:
+        flash(request, str(error))
+        return RedirectResponse("/backup", status_code=303)
+    flash(request, message)
+    return RedirectResponse("/backup", status_code=303)
+
+
 @app.get("/journal")
 def journal_page(request: Request, db: Session = Depends(get_db)):
     settings = settings_row(db)
@@ -2270,7 +2335,7 @@ def author_page(request: Request, db: Session = Depends(get_db)):
             "experience": "—",
             "started": "12 ноября 2026",
             "finished": "15 декабря 2026",
-            "repository": "",
+            "repository": "https://github.com/DimaSUUS/PlanirovanieZamenaOborudovaniya",
         },
     )
 

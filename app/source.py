@@ -77,31 +77,62 @@ def _urls() -> list[str]:
     return ["mongodb://mongo:27017", "mongodb://host.docker.internal:27017"]
 
 
-def load_source_rows() -> list[dict]:
+def _open_collection():
     try:
         from pymongo import MongoClient
         from pymongo.errors import PyMongoError
     except ImportError as error:
         raise SourceError("Пакет pymongo не установлен.") from error
-    last = "Источник не отвечает."
     for url in _urls():
         client = MongoClient(url, serverSelectionTimeoutMS=1500)
         try:
             client.admin.command("ping")
-            collection = client["pzuvo"]["inventory"]
-            if collection.estimated_document_count() == 0:
-                collection.insert_many(sample_rows())
-            rows = []
-            for doc in collection.find():
-                doc.pop("_id", None)
-                rows.append(doc)
-            return rows
-        except PyMongoError as error:
-            last = "Источник не отвечает. Нужен контейнер MongoDB."
-            _ = error
-        finally:
+            return client, client["pzuvo"]["inventory"]
+        except PyMongoError:
             client.close()
-    raise SourceError(last)
+    raise SourceError("Источник не отвечает. Нужен контейнер MongoDB.")
+
+
+def load_source_rows() -> list[dict]:
+    client, collection = _open_collection()
+    try:
+        if collection.estimated_document_count() == 0:
+            collection.insert_many(sample_rows())
+        rows = []
+        for doc in collection.find():
+            doc.pop("_id", None)
+            rows.append(doc)
+        return rows
+    finally:
+        client.close()
+
+
+def read_inventory() -> list[dict]:
+    """Снять коллекцию как есть, без дозаписи учебного набора."""
+    client, collection = _open_collection()
+    try:
+        rows = []
+        for doc in collection.find():
+            doc.pop("_id", None)
+            rows.append(doc)
+        return rows
+    finally:
+        client.close()
+
+
+def replace_inventory(rows: list[dict]) -> None:
+    """Заменить коллекцию содержимым копии."""
+    client, collection = _open_collection()
+    try:
+        collection.delete_many({})
+        cleaned = []
+        for row in rows:
+            item = {key: value for key, value in row.items() if key != "_id"}
+            cleaned.append(item)
+        if cleaned:
+            collection.insert_many(cleaned)
+    finally:
+        client.close()
 
 
 def _text(row: dict, *keys: str) -> str:

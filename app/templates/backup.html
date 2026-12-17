@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block body %}
+<p class="eyebrow">Снимок и журнал после него</p>
+<h1>Копии</h1>
+<p class="lead">Полная копия забирает SQLite и MongoDB. Добавка — строки журнала после последней полной копии. Перед загрузкой программа сверяет контрольную сумму и не трогает данные, если сумма не сошлась.</p>
+<div class="actions">
+  <form method="post" action="/backup/full"><button type="submit">Полная копия</button></form>
+  <form method="post" action="/backup/incremental"><button type="submit">Добавка журнала</button></form>
+</div>
+{% if copies %}
+<table>
+  <thead><tr><th>Когда</th><th>Что внутри</th><th>Сумма</th><th></th></tr></thead>
+  <tbody>
+    {% for item in copies %}
+    <tr>
+      <td>{{ item.created }}</td>
+      <td>{{ item.title }}</td>
+      <td>{{ item.short }}</td>
+      <td>
+        <form method="post" action="/backup/{{ item.id }}/restore" class="role-line">
+          <label>
+            <input type="checkbox" name="confirm" value="yes" required>
+            {% if item.kind == 'full' %}заменить текущие данные{% else %}вернуть строки журнала{% endif %}
+          </label>
+          <button type="submit">Восстановить</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">Копий ещё нет.</p>
+{% endif %}
+{% endblock %}
